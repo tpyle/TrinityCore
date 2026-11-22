@@ -22257,25 +22257,6 @@ void Player::_SaveCustomizations(CharacterDatabaseTransaction trans)
 
 void Player::_SaveActions(CharacterDatabaseTransaction trans)
 {
-    int32 traitConfigId = [&]() -> int32
-    {
-        UF::TraitConfig const* traitConfig = GetTraitConfig(m_activePlayerData->ActiveCombatTraitConfigID);
-        if (!traitConfig)
-            return 0;
-
-        int32 const* usedSavedTraitConfigId = m_activePlayerData->TraitConfigs.FindIf([localIdent = *traitConfig->LocalIdentifier](UF::TraitConfig const& savedConfig)
-        {
-            return static_cast<TraitConfigType>(*savedConfig.Type) == TraitConfigType::Combat
-                && (static_cast<TraitCombatConfigFlags>(*savedConfig.CombatConfigFlags) & TraitCombatConfigFlags::ActiveForSpec) == TraitCombatConfigFlags::None
-                && (static_cast<TraitCombatConfigFlags>(*savedConfig.CombatConfigFlags) & TraitCombatConfigFlags::SharedActionBars) == TraitCombatConfigFlags::None
-                && savedConfig.LocalIdentifier == localIdent;
-        }).first;
-
-        if (usedSavedTraitConfigId)
-            return *usedSavedTraitConfigId;
-
-        return 0;
-    }();
 
     CharacterDatabasePreparedStatement* stmt;
 
@@ -22287,7 +22268,7 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACTION);
                 stmt->setUInt64(0, GetGUID().GetCounter());
                 stmt->setUInt8(1, GetActiveTalentGroup());
-                stmt->setInt32(2, traitConfigId);
+                stmt->setInt32(2, GetActionButtonKey(itr->first));
                 stmt->setUInt16(3, itr->first);
                 stmt->setUInt64(4, itr->second.GetAction());
                 stmt->setUInt8(5, uint8(itr->second.GetType()));
@@ -22303,7 +22284,7 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
                 stmt->setUInt64(2, GetGUID().GetCounter());
                 stmt->setUInt16(3, itr->first);
                 stmt->setUInt8(4, GetActiveTalentGroup());
-                stmt->setInt32(5, traitConfigId);
+                stmt->setInt32(5, GetActionButtonKey(itr->first));
                 trans->Append(stmt);
 
                 itr->second.uState = ACTIONBUTTON_UNCHANGED;
@@ -22314,7 +22295,7 @@ void Player::_SaveActions(CharacterDatabaseTransaction trans)
                 stmt->setUInt64(0, GetGUID().GetCounter());
                 stmt->setUInt16(1, itr->first);
                 stmt->setUInt8(2, GetActiveTalentGroup());
-                stmt->setInt32(3, traitConfigId);
+                stmt->setInt32(3, GetActionButtonKey(itr->first));
                 trans->Append(stmt);
 
                 m_actionButtons.erase(itr++);
@@ -26986,11 +26967,23 @@ void Player::SetClassStance(uint8 classId)
     if (m_classStance == classId)
         return;
 
+    // the stance's own action bars (ClassStance::IsStanceActionButton): the buttons saved under the old stance, the new one's loaded
+    // (not at login, where the stance aura comes before the buttons load, nor at logout)
+    bool const swapBars = IsInWorld() && !GetSession()->PlayerLogout() && ClassStance::IsSeparateActionBars();
+    if (swapBars)
+    {
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        _SaveActions(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
+
     uint8 const oldClass = m_classStance;
     m_classStance = classId;
     UpdateDisplayPower();
     if (IsInWorld())
         UpdateAllStats();
+    if (swapBars)
+        StartLoadingActionButtons();
     ClassStance::OnStanceChanged(this, oldClass);
 }
 
@@ -31112,33 +31105,43 @@ void Player::ActivateTalentGroup(ChrSpecializationEntry const* spec)
     }
 }
 
-void Player::StartLoadingActionButtons(std::function<void()>&& callback /*= nullptr*/)
+int32 Player::GetActionButtonsTraitConfigId() const
 {
-    int32 traitConfigId = [&]() -> int32
-    {
-        UF::TraitConfig const* traitConfig = GetTraitConfig(m_activePlayerData->ActiveCombatTraitConfigID);
-        if (!traitConfig)
-            return 0;
+    UF::TraitConfig const* traitConfig = GetTraitConfig(m_activePlayerData->ActiveCombatTraitConfigID);
+    if (!traitConfig)
+        return 0;
 
-        int32 const* usedSavedTraitConfigId = m_activePlayerData->TraitConfigs.FindIf([localIdent = *traitConfig->LocalIdentifier](UF::TraitConfig const& savedConfig)
-        {
-            return static_cast<TraitConfigType>(*savedConfig.Type) == TraitConfigType::Combat
+    int32 const* usedSavedTraitConfigId = m_activePlayerData->TraitConfigs.FindIf([localIdent = *traitConfig->LocalIdentifier](UF::TraitConfig const& savedConfig)
+    {
+        return static_cast<TraitConfigType>(*savedConfig.Type) == TraitConfigType::Combat
             && (static_cast<TraitCombatConfigFlags>(*savedConfig.CombatConfigFlags) & TraitCombatConfigFlags::ActiveForSpec) == TraitCombatConfigFlags::None
             && (static_cast<TraitCombatConfigFlags>(*savedConfig.CombatConfigFlags) & TraitCombatConfigFlags::SharedActionBars) == TraitCombatConfigFlags::None
             && savedConfig.LocalIdentifier == localIdent;
-        }).first;
+    }).first;
 
-        if (usedSavedTraitConfigId)
-            return *usedSavedTraitConfigId;
+    if (usedSavedTraitConfigId)
+        return *usedSavedTraitConfigId;
 
-        return 0;
-    }();
+    return 0;
+}
+
+int32 Player::GetActionButtonKey(uint16 button) const
+{
+    if (m_classStance && ClassStance::IsSeparateActionBars() && ClassStance::IsStanceActionButton(button))
+        return ClassStance::GetActionBarKey(m_classStance);
+    return GetActionButtonsTraitConfigId();
+}
+
+void Player::StartLoadingActionButtons(std::function<void()>&& callback /*= nullptr*/)
+{
+    int32 const traitConfigId = GetActionButtonsTraitConfigId();
 
     // load them asynchronously
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_ACTIONS_SPEC);
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHARACTER_ACTIONS_CLASS_STANCE);
     stmt->setUInt64(0, GetGUID().GetCounter());
     stmt->setUInt8(1, GetActiveTalentGroup());
     stmt->setInt32(2, traitConfigId);
+    stmt->setInt32(3, m_classStance && ClassStance::IsSeparateActionBars() ? ClassStance::GetActionBarKey(m_classStance) : traitConfigId);
 
     WorldSession* mySess = GetSession();
     mySess->GetQueryProcessor().AddCallback(CharacterDatabase.AsyncQuery(stmt)

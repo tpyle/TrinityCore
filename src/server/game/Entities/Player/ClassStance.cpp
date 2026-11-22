@@ -18,6 +18,8 @@
 #include "UpdateFields.h"
 #include "Util.h"
 #include "WorldSession.h"
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace ClassStance
@@ -29,6 +31,15 @@ namespace ClassStance
         bool talentsAlwaysActive = true;
         bool allowInCombat = false;
         bool sharedTalentPoints = false;
+        bool separateActionBars = true;
+
+        // an addon's layout upload, from BARSETB to BARSETE: written at once, so the deletes and inserts cannot cross
+        struct BarUpload
+        {
+            uint8 ClassId = 0;
+            std::vector<std::tuple<uint16, uint64, uint8>> Buttons;   // button, action, type
+        };
+        std::unordered_map<ObjectGuid::LowType, BarUpload> barUploads;
         std::unordered_set<uint32> anyStanceSpells;    // ClassStance.AnyStanceSpells: cast in any stance or none
 
         bool IsStanceSkillCategory(uint32 skill)
@@ -50,12 +61,66 @@ namespace ClassStance
         return enabled;
     }
 
+    bool IsSeparateActionBars()
+    {
+        return enabled && separateActionBars;
+    }
+
+    namespace
+    {
+        // a stance's (or with classId 0 the real class's) saved main and stance bars become the upload. The bars on screen are
+        // changed in place; another stance's go to the database.
+        void WriteBarUpload(Player* player, BarUpload const& upload)
+        {
+            uint8 const active = player->GetClassStance();
+            if (upload.ClassId == active)
+            {
+                for (uint16 button = 0; button < MAX_ACTION_BUTTONS; ++button)
+                    if (IsStanceActionButton(button))
+                        player->RemoveActionButton(button);
+                for (auto const& [button, action, type] : upload.Buttons)
+                    player->AddActionButton(button, action, type);
+                player->SendActionButtons(1);
+                return;
+            }
+
+            int32 const key = upload.ClassId ? GetActionBarKey(upload.ClassId) : player->GetActionButtonsTraitConfigId();
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            for (uint16 button = 0; button < MAX_ACTION_BUTTONS; ++button)
+            {
+                if (!IsStanceActionButton(button))
+                    continue;
+                CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_ACTION_BY_BUTTON_SPEC);
+                stmt->setUInt64(0, player->GetGUID().GetCounter());
+                stmt->setUInt16(1, button);
+                stmt->setUInt8(2, player->GetActiveTalentGroup());
+                stmt->setInt32(3, key);
+                trans->Append(stmt);
+            }
+            for (auto const& [button, action, type] : upload.Buttons)
+            {
+                if (!player->IsActionButtonDataValid(button, action, type))
+                    continue;
+                CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACTION);
+                stmt->setUInt64(0, player->GetGUID().GetCounter());
+                stmt->setUInt8(1, player->GetActiveTalentGroup());
+                stmt->setInt32(2, key);
+                stmt->setUInt16(3, button);
+                stmt->setUInt64(4, action);
+                stmt->setUInt8(5, type);
+                trans->Append(stmt);
+            }
+            CharacterDatabase.CommitTransaction(trans);
+        }
+    }
+
     void LoadConfig()
     {
         enabled = sConfigMgr->GetBoolDefault("ClassStance.Enable", true);
         talentsAlwaysActive = sConfigMgr->GetBoolDefault("ClassStance.TalentsAlwaysActive", true);
         allowInCombat = sConfigMgr->GetBoolDefault("ClassStance.AllowInCombat", false);
         sharedTalentPoints = sConfigMgr->GetBoolDefault("ClassStance.SharedTalentPoints", false);
+        separateActionBars = sConfigMgr->GetBoolDefault("ClassStance.SeparateActionBars", true);
         anyStanceSpells.clear();
         std::string const anyStanceList = sConfigMgr->GetStringDefault("ClassStance.AnyStanceSpells", "75");
         for (std::string_view token : Trinity::Tokenize(anyStanceList, ' ', false))
@@ -731,6 +796,47 @@ namespace ClassStance
         {
             SendState(player);
             SendSkills(player);
+            SendAddon(player, IsSeparateActionBars() ? "BARS 1" : "BARS 0");
+        }
+        // BARSETB <class>, BARSET <class> <slot>:<type>:<action>,... (client slots, from 1), BARSETE <class>: a stance's main and
+        // stance bars (class 0: the real class's), as the addon kept them before the server did
+        else if (command == "BARSETB")
+        {
+            uint8 const classId = uint8(number(1));
+            if (IsSeparateActionBars() && (!classId || (GetLearnedClassMask(player) & (1u << (classId - 1)))))
+                barUploads[player->GetGUID().GetCounter()] = BarUpload{ .ClassId = classId };
+        }
+        else if (command == "BARSET" && args.size() >= 3)
+        {
+            auto itr = barUploads.find(player->GetGUID().GetCounter());
+            if (itr == barUploads.end() || itr->second.ClassId != number(1))
+                return;
+            for (std::string_view entry : Trinity::Tokenize(args[2], ',', false))
+            {
+                std::vector<std::string_view> parts = Trinity::Tokenize(entry, ':', false);
+                if (parts.size() != 3)
+                    continue;
+                uint32 const slot = Trinity::StringTo<uint32>(parts[0]).value_or(0);
+                Optional<uint32> const type = Trinity::StringTo<uint32>(parts[1]);
+                Optional<uint64> const action = Trinity::StringTo<uint64>(parts[2]);
+                if (slot && IsStanceActionButton(uint16(slot - 1)) && type && action
+                    && (*type == ACTION_BUTTON_SPELL || *type == ACTION_BUTTON_ITEM || *type == ACTION_BUTTON_MACRO))
+                    itr->second.Buttons.emplace_back(uint16(slot - 1), *action, uint8(*type));
+            }
+        }
+        else if (command == "BARSETE")
+        {
+            auto itr = barUploads.find(player->GetGUID().GetCounter());
+            if (itr == barUploads.end() || itr->second.ClassId != number(1))
+                return;
+            WriteBarUpload(player, itr->second);
+            barUploads.erase(itr);
+        }
+        // BARRESET: every other stance's main and stance bars are forgotten (they start empty); the active one's stay
+        else if (command == "BARRESET")
+        {
+            CharacterDatabase.PExecute("DELETE FROM character_action WHERE guid = {} AND traitConfigId < 0 AND traitConfigId <> {}",
+                player->GetGUID().GetCounter(), player->GetClassStance() ? GetActionBarKey(player->GetClassStance()) : 0);
         }
         else if (command == "TALENTS")
             SendTalents(player, uint8(number(1)));

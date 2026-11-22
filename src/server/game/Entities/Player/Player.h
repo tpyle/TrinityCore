@@ -2197,6 +2197,10 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         void SendInitialActionButtons() const { SendActionButtons(0); }
         void SendActionButtons(uint32 state) const;
         bool IsActionButtonDataValid(uint16 button, uint64 action, uint8 type) const;
+        // character_action.traitConfigId of the buttons saved now: the active loadout's (0 when it shares the spec's), and for a class
+        // stance's own buttons (ClassStance::IsStanceActionButton) that stance's set
+        int32 GetActionButtonsTraitConfigId() const;
+        int32 GetActionButtonKey(uint16 button) const;
         void SetMultiActionBars(uint8 mask) { SetUpdateFieldValue(m_values.ModifyValue(&Player::m_activePlayerData).ModifyValue(&UF::ActivePlayerData::MultiActionBars), mask); }
 
         PvPInfo pvpInfo;

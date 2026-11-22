@@ -65,6 +65,15 @@ namespace ClassStance
     // prerequisites at full rank). A talent is its trait's spell with the rank as a trait, as the real class's talents are. They
     // are active at all times, or with ClassStance.TalentsAlwaysActive = 0 only while their class's stance is.
     bool TalentsAlwaysActive();
+    // Stance action bars: the main bar (buttons 0-11) and the stance and form bars (72-119) are kept per class stance, in
+    // character_action under the traitConfigId GetActionBarKey(class) (negative: never a real loadout's), and the server swaps
+    // them at a stance change (Player::SetClassStance, one SMSG_UPDATE_ACTION_BUTTONS). Every other bar is the same in every
+    // stance. ClassStance.SeparateActionBars = 0: one set for all. The ForeverStances addon did this on the client up to 1.4 and
+    // sends its saved layouts once (BARSETB/BARSET/BARSETE).
+    bool IsSeparateActionBars();
+    constexpr bool IsStanceActionButton(uint16 button) { return button < 12 || (button >= 72 && button < 120); }
+    constexpr int32 GetActionBarKey(uint8 classId) { return -int32(classId); }
+
     // the stance talent trees, world.class_stance_talent (custom-sql 075); at startup
     void LoadTalentNodes();
     // ClassStance.AllowInCombat: stances may be changed in combat (the addon's bars, keys and panel still change only out of
