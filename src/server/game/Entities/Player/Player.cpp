@@ -24289,6 +24289,19 @@ template TC_GAME_API void Player::ApplySpellMod(SpellInfo const* spellInfo, Spel
 template TC_GAME_API void Player::ApplySpellMod(SpellInfo const* spellInfo, SpellModOp op, float& basevalue, Spell* spell) const;
 template TC_GAME_API void Player::ApplySpellMod(SpellInfo const* spellInfo, SpellModOp op, double& basevalue, Spell* spell) const;
 
+// Class stances: the spell modifier packets carry only mask bits, and the client applies them to the spells of its own class's
+// family. A modifier from another class's spell (a stance talent such as the hunter's Hawk Eye) only affects that class's spells
+// here (SpellInfo::IsAffectedBySpellMod), so the client is not told of it: its bits would land on the player's own spells
+// (Hawk Eye's +6 yards on a warrior's Charge, which the server then refused as out of range).
+static bool IsSpellModShownToClient(Player const* player, SpellModifier const* mod)
+{
+    SpellInfo const* affectSpell = sSpellMgr->GetSpellInfo(mod->spellId, DIFFICULTY_NONE);
+    if (!affectSpell || !affectSpell->SpellFamilyName)
+        return true;
+    ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(player->GetClass());
+    return !classEntry || affectSpell->SpellFamilyName == uint32(classEntry->SpellClassSet);
+}
+
 void Player::AddSpellMod(SpellModifier* mod, bool apply)
 {
     TC_LOG_DEBUG("spells", "Player::AddSpellMod: Player '{}' ({}), SpellID: {}", GetName(), GetGUID().ToString(), mod->spellId);
@@ -24304,7 +24317,7 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
     {
         case SPELLMOD_FLAT:
         case SPELLMOD_PCT:
-            if (!IsLoading())
+            if (!IsLoading() && IsSpellModShownToClient(this, mod))
             {
                 OpcodeServer opcode = (mod->type == SPELLMOD_FLAT) ? SMSG_SET_FLAT_SPELL_MODIFIER : SMSG_SET_PCT_SPELL_MODIFIER;
 
@@ -24333,7 +24346,7 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
                         while (itr != m_spellMods.end() && (*itr)->op == mod->op && (*itr)->type == SPELLMOD_FLAT)
                         {
                             SpellFlatModifierByClassMask const* spellMod = static_cast<SpellFlatModifierByClassMask const*>(*itr++);
-                            if (spellMod->mask[classIndex / 32] & (1u << (classIndex % 32)))
+                            if (IsSpellModShownToClient(this, spellMod) && spellMod->mask[classIndex / 32] & (1u << (classIndex % 32)))
                                 modData.ModifierValue += spellMod->value;
                         }
                     }
@@ -24344,7 +24357,7 @@ void Player::AddSpellMod(SpellModifier* mod, bool apply)
                         while (itr != m_spellMods.end() && (*itr)->op == mod->op && (*itr)->type == SPELLMOD_PCT)
                         {
                             SpellPctModifierByClassMask const* spellMod = static_cast<SpellPctModifierByClassMask const*>(*itr++);
-                            if (spellMod->mask[classIndex / 32] & (1u << (classIndex % 32)))
+                            if (IsSpellModShownToClient(this, spellMod) && spellMod->mask[classIndex / 32] & (1u << (classIndex % 32)))
                                 modData.ModifierValue *= 1.0f + CalculatePct(1.0f, spellMod->value);
                         }
                     }
@@ -24437,6 +24450,9 @@ void Player::SendSpellModifiers() const
 
     for (SpellModifier const* mod : m_spellMods)
     {
+        if (!IsSpellModShownToClient(this, mod))
+            continue;
+
         switch (mod->type)
         {
             case SPELLMOD_FLAT:
