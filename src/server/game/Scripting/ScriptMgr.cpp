@@ -1730,6 +1730,48 @@ bool ScriptMgr::OnCastItemCombatSpell(Player* player, Unit* victim, SpellInfo co
     return tmpscript->OnCastItemCombatSpell(player, victim, spellInfo, item);
 }
 
+void ScriptMgr::OnCreatureAddWorld(Creature* creature)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureAddWorld(creature);
+}
+
+void ScriptMgr::OnCreatureRemoveWorld(Creature* creature)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureRemoveWorld(creature);
+}
+
+void ScriptMgr::OnCreatureEngage(Creature* creature, Unit* target)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureEngage(creature, target);
+}
+
+void ScriptMgr::OnCreatureLeaveCombat(Creature* creature)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureLeaveCombat(creature);
+}
+
+void ScriptMgr::OnCreatureJustDied(Creature* creature, Unit* killer)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureJustDied(creature, killer);
+}
+
+void ScriptMgr::OnCreatureAppear(Creature* creature)
+{
+    ASSERT(creature);
+
+    FOREACH_SCRIPT(AllCreatureScript)->OnCreatureAppear(creature);
+}
+
 bool ScriptMgr::CanCreateCreatureAI(uint32 scriptId) const
 {
     return !!ScriptRegistry<CreatureScript>::Instance()->GetScriptById(scriptId);
@@ -1741,6 +1783,28 @@ CreatureAI* ScriptMgr::GetCreatureAI(Creature* creature)
 
     GET_SCRIPT_RET(CreatureScript, creature->GetScriptId(), tmpscript, nullptr);
     return tmpscript->GetAI(creature);
+}
+
+void ScriptMgr::OnGameObjectAddWorld(GameObject* go)
+{
+    ASSERT(go);
+
+    FOREACH_SCRIPT(AllGameObjectScript)->OnGameObjectAddWorld(go);
+}
+
+void ScriptMgr::OnGameObjectRemoveWorld(GameObject* go)
+{
+    ASSERT(go);
+
+    FOREACH_SCRIPT(AllGameObjectScript)->OnGameObjectRemoveWorld(go);
+}
+
+void ScriptMgr::OnGameObjectUse(GameObject* go, Player* player)
+{
+    ASSERT(go);
+    ASSERT(player);
+
+    FOREACH_SCRIPT(AllGameObjectScript)->OnGameObjectUse(go, player);
 }
 
 bool ScriptMgr::CanCreateGameObjectAI(uint32 scriptId) const
@@ -1773,6 +1837,9 @@ bool ScriptMgr::OnAreaTrigger(Player* player, AreaTriggerEntry const* trigger, b
 {
     ASSERT(player);
     ASSERT(trigger);
+
+    // Also for triggers without an areatrigger_scripts row: AreaTriggerScript below only knows the trigger's own script.
+    FOREACH_SCRIPT(PlayerScript)->OnAreaTrigger(player, trigger, entered);
 
     GET_SCRIPT_RET(AreaTriggerScript, sObjectMgr->GetAreaTriggerScriptId(trigger->ID), tmpscript, false);
     return entered ? tmpscript->OnTrigger(player, trigger) : tmpscript->OnExit(player, trigger);
@@ -2000,6 +2067,16 @@ bool ScriptMgr::CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId
 void ScriptMgr::OnAfterReload(std::string_view command)
 {
     FOREACH_SCRIPT(WorldScript)->OnAfterReload(command);
+}
+
+void ScriptMgr::OnGameEventStart(uint16 eventId)
+{
+    FOREACH_SCRIPT(WorldScript)->OnGameEventStart(eventId);
+}
+
+void ScriptMgr::OnGameEventStop(uint16 eventId)
+{
+    FOREACH_SCRIPT(WorldScript)->OnGameEventStop(eventId);
 }
 
 // Achievement
@@ -2283,6 +2360,67 @@ void ScriptMgr::OnPlayerLfgProposal(Player* player, uint32 proposalId)
     FOREACH_SCRIPT(PlayerScript)->OnLfgProposal(player, proposalId);
 }
 
+void ScriptMgr::OnPlayerItemEquip(Player* player, Item* item, uint8 bag, uint8 slot)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnItemEquip(player, item, bag, slot);
+}
+
+void ScriptMgr::OnPlayerItemUnequip(Player* player, Item* item, uint8 bag, uint8 slot)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnItemUnequip(player, item, bag, slot);
+}
+
+void ScriptMgr::OnPlayerItemAdd(Player* player, Item* item)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnItemAdd(player, item);
+}
+
+void ScriptMgr::OnPlayerTradeCompleted(Player* player, Player* trader)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnTradeCompleted(player, trader);
+}
+
+void ScriptMgr::OnPlayerMailSent(Player* player, ObjectGuid receiverGuid, ObjectGuid mailbox, std::string const& subject,
+    std::string const& body, uint64 money, uint64 cod, bool hasItems)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnMailSent(player, receiverGuid, mailbox, subject, body, money, cod, hasItems);
+}
+
+void ScriptMgr::OnPlayerLootMoney(Player* player, uint64 amount)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLootMoney(player, amount);
+}
+
+void ScriptMgr::OnPlayerQuestAbandon(Player* player, uint32 questId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnQuestAbandon(player, questId);
+}
+
+void ScriptMgr::OnPlayerLearnTalent(Player* player, uint32 talentId, uint32 spellId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLearnTalent(player, talentId, spellId);
+}
+
+void ScriptMgr::OnPlayerSkillChange(Player* player, uint32 skillId, uint16 oldValue, uint16 newValue)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnSkillChange(player, skillId, oldValue, newValue);
+}
+
+void ScriptMgr::OnPlayerLearnSpell(Player* player, uint32 spellId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLearnSpell(player, spellId);
+}
+
+void ScriptMgr::OnPlayerDiscoverTaxi(Player* player, uint32 taxiNodeId)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnDiscoverTaxi(player, taxiNodeId);
+}
+
+void ScriptMgr::OnPlayerEmote(Player* player, uint32 emote)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnEmote(player, emote);
+}
+
 void ScriptMgr::OnPlayerChoiceResponse(WorldObject* object, Player* player, PlayerChoice const* choice, PlayerChoiceResponse const* response, uint16 clientIdentifier)
 {
     ASSERT(choice);
@@ -2290,6 +2428,37 @@ void ScriptMgr::OnPlayerChoiceResponse(WorldObject* object, Player* player, Play
 
     GET_SCRIPT(PlayerChoiceScript, choice->ScriptId, tmpscript);
     tmpscript->OnResponse(object, player, choice, response, clientIdentifier);
+}
+
+InventoryResult ScriptMgr::OnPlayerCanUseItem(Player const* player, ItemTemplate const* proto)
+{
+    FOR_SCRIPTS_RET(PlayerScript, itr, end, EQUIP_ERR_OK)
+    {
+        InventoryResult result = itr->second->OnCanUseItem(player, proto);
+        if (result != EQUIP_ERR_OK)
+            return result;
+    }
+    return EQUIP_ERR_OK;
+}
+
+void ScriptMgr::OnPlayerEnterCombat(Player* player, Unit* enemy)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnEnterCombat(player, enemy);
+}
+
+void ScriptMgr::OnPlayerLeaveCombat(Player* player)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnLeaveCombat(player);
+}
+
+void ScriptMgr::OnPlayerResurrect(Player* player)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnResurrect(player);
+}
+
+void ScriptMgr::OnPlayerEnvironmentalDeath(Player* player, uint8 type)
+{
+    FOREACH_SCRIPT(PlayerScript)->OnEnvironmentalDeath(player, type);
 }
 
 // Account
@@ -2421,6 +2590,19 @@ void ScriptMgr::OnGroupMemberRoleSet(Group* group, ObjectGuid setter, ObjectGuid
 {
     ASSERT(group);
     FOREACH_SCRIPT(GroupScript)->OnMemberRoleSet(group, setter, target, oldRole, newRole);
+}
+
+void ScriptMgr::OnGroupCreate(Group* group, ObjectGuid leaderGuid)
+{
+    ASSERT(group);
+    FOREACH_SCRIPT(GroupScript)->OnCreate(group, leaderGuid);
+}
+
+void ScriptMgr::OnGroupMemberAccepted(Group* group, Player* player)
+{
+    ASSERT(group);
+    ASSERT(player);
+    FOREACH_SCRIPT(GroupScript)->OnMemberAccepted(group, player);
 }
 
 // Unit
@@ -2657,6 +2839,14 @@ void WorldScript::OnAfterReload(std::string_view /*command*/)
 {
 }
 
+void WorldScript::OnGameEventStart(uint16 /*eventId*/)
+{
+}
+
+void WorldScript::OnGameEventStop(uint16 /*eventId*/)
+{
+}
+
 FormulaScript::FormulaScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -2862,6 +3052,38 @@ void UnitScript::OnUnitDeath(Unit* /*victim*/, Unit* /*killer*/)
 {
 }
 
+AllCreatureScript::AllCreatureScript(char const* name) noexcept
+    : ScriptObject(name)
+{
+    ScriptRegistry<AllCreatureScript>::Instance()->AddScript(this);
+}
+
+AllCreatureScript::~AllCreatureScript() = default;
+
+void AllCreatureScript::OnCreatureAddWorld(Creature* /*creature*/)
+{
+}
+
+void AllCreatureScript::OnCreatureRemoveWorld(Creature* /*creature*/)
+{
+}
+
+void AllCreatureScript::OnCreatureEngage(Creature* /*creature*/, Unit* /*target*/)
+{
+}
+
+void AllCreatureScript::OnCreatureLeaveCombat(Creature* /*creature*/)
+{
+}
+
+void AllCreatureScript::OnCreatureJustDied(Creature* /*creature*/, Unit* /*killer*/)
+{
+}
+
+void AllCreatureScript::OnCreatureAppear(Creature* /*creature*/)
+{
+}
+
 CreatureScript::CreatureScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -2869,6 +3091,26 @@ CreatureScript::CreatureScript(char const* name) noexcept
 }
 
 CreatureScript::~CreatureScript() = default;
+
+AllGameObjectScript::AllGameObjectScript(char const* name) noexcept
+    : ScriptObject(name)
+{
+    ScriptRegistry<AllGameObjectScript>::Instance()->AddScript(this);
+}
+
+AllGameObjectScript::~AllGameObjectScript() = default;
+
+void AllGameObjectScript::OnGameObjectAddWorld(GameObject* /*go*/)
+{
+}
+
+void AllGameObjectScript::OnGameObjectRemoveWorld(GameObject* /*go*/)
+{
+}
+
+void AllGameObjectScript::OnGameObjectUse(GameObject* /*go*/, Player* /*player*/)
+{
+}
 
 GameObjectScript::GameObjectScript(char const* name) noexcept
     : ScriptObject(name)
@@ -3305,6 +3547,80 @@ void PlayerScript::OnLfgProposal(Player* /*player*/, uint32 /*proposalId*/)
 {
 }
 
+InventoryResult PlayerScript::OnCanUseItem(Player const* /*player*/, ItemTemplate const* /*proto*/)
+{
+    return EQUIP_ERR_OK;
+}
+
+void PlayerScript::OnEnterCombat(Player* /*player*/, Unit* /*enemy*/)
+{
+}
+
+void PlayerScript::OnLeaveCombat(Player* /*player*/)
+{
+}
+
+void PlayerScript::OnResurrect(Player* /*player*/)
+{
+}
+
+void PlayerScript::OnEnvironmentalDeath(Player* /*player*/, uint8 /*type*/)
+{
+}
+
+void PlayerScript::OnItemEquip(Player* /*player*/, Item* /*item*/, uint8 /*bag*/, uint8 /*slot*/)
+{
+}
+
+void PlayerScript::OnItemUnequip(Player* /*player*/, Item* /*item*/, uint8 /*bag*/, uint8 /*slot*/)
+{
+}
+
+void PlayerScript::OnItemAdd(Player* /*player*/, Item* /*item*/)
+{
+}
+
+void PlayerScript::OnTradeCompleted(Player* /*player*/, Player* /*trader*/)
+{
+}
+
+void PlayerScript::OnMailSent(Player* /*player*/, ObjectGuid /*receiverGuid*/, ObjectGuid /*mailbox*/, std::string const& /*subject*/,
+    std::string const& /*body*/, uint64 /*money*/, uint64 /*cod*/, bool /*hasItems*/)
+{
+}
+
+void PlayerScript::OnAreaTrigger(Player* /*player*/, AreaTriggerEntry const* /*trigger*/, bool /*entered*/)
+{
+}
+
+void PlayerScript::OnLootMoney(Player* /*player*/, uint64 /*amount*/)
+{
+}
+
+void PlayerScript::OnQuestAbandon(Player* /*player*/, uint32 /*questId*/)
+{
+}
+
+void PlayerScript::OnLearnTalent(Player* /*player*/, uint32 /*talentId*/, uint32 /*spellId*/)
+{
+}
+
+void PlayerScript::OnSkillChange(Player* /*player*/, uint32 /*skillId*/, uint16 /*oldValue*/, uint16 /*newValue*/)
+{
+}
+
+void PlayerScript::OnLearnSpell(Player* /*player*/, uint32 /*spellId*/)
+{
+}
+
+void PlayerScript::OnDiscoverTaxi(Player* /*player*/, uint32 /*taxiNodeId*/)
+{
+}
+
+void PlayerScript::OnEmote(Player* /*player*/, uint32 /*emote*/)
+{
+}
+
 AccountScript::AccountScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -3427,6 +3743,14 @@ void GroupScript::OnMemberRoleSet(Group* /*group*/, ObjectGuid /*setter*/, Objec
 {
 }
 
+void GroupScript::OnCreate(Group* /*group*/, ObjectGuid /*leaderGuid*/)
+{
+}
+
+void GroupScript::OnMemberAccepted(Group* /*group*/, Player* /*player*/)
+{
+}
+
 AreaTriggerEntityScript::AreaTriggerEntityScript(char const* name) noexcept
     : ScriptObject(name)
 {
@@ -3542,7 +3866,9 @@ template class TC_GAME_API ScriptRegistry<WorldMapScript>;
 template class TC_GAME_API ScriptRegistry<InstanceMapScript>;
 template class TC_GAME_API ScriptRegistry<BattlegroundMapScript>;
 template class TC_GAME_API ScriptRegistry<ItemScript>;
+template class TC_GAME_API ScriptRegistry<AllCreatureScript>;
 template class TC_GAME_API ScriptRegistry<CreatureScript>;
+template class TC_GAME_API ScriptRegistry<AllGameObjectScript>;
 template class TC_GAME_API ScriptRegistry<GameObjectScript>;
 template class TC_GAME_API ScriptRegistry<AreaTriggerScript>;
 template class TC_GAME_API ScriptRegistry<BattlefieldScript>;

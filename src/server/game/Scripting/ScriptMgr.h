@@ -90,6 +90,7 @@ enum BattlegroundTypeId : uint32;
 enum Difficulty : int16;
 enum DuelCompleteType : uint8;
 enum Emote : uint32;
+enum InventoryResult : uint8;
 enum QuestStatus : uint8;
 enum RemoveMethod : uint8;
 enum ShutdownExitCode : uint32;
@@ -293,6 +294,15 @@ class TC_GAME_API WorldScript : public ScriptObject
         // full command path, e.g. "reload config", "reload creature_template", "reload all quest".
         // Lets modules refresh what they cached from the reloaded config or tables.
         virtual void OnAfterReload(std::string_view command);
+
+        // Called after a game event (game_event table) started, once its spawns, quests, vendors and SmartAI scripts
+        // were applied (world thread). Do not kill, despawn, delete, remove from the world or end combat inside the
+        // hook; defer it to the next update, the same rule as the AllCreatureScript hooks.
+        virtual void OnGameEventStart(uint16 eventId);
+
+        // Called after a game event stopped, once all of it was removed again (world thread). Same handler rule as
+        // OnGameEventStart: do not kill, despawn, delete, remove from the world or end combat inside the hook.
+        virtual void OnGameEventStop(uint16 eventId);
 };
 
 class TC_GAME_API FormulaScript : public ScriptObject
@@ -481,6 +491,55 @@ class TC_GAME_API UnitScript : public ScriptObject
         virtual void OnUnitDeath(Unit* victim, Unit* killer);
 };
 
+class TC_GAME_API AllCreatureScript : public ScriptObject
+{
+    protected:
+
+        explicit AllCreatureScript(char const* name) noexcept;
+
+    public:
+
+        ~AllCreatureScript();
+
+        // Called when a creature (pets included) is added to the world (map thread, maps update in parallel).
+        virtual void OnCreatureAddWorld(Creature* creature);
+
+        // Called when a creature (pets included) has been removed from the world (map thread). IsInWorld() is already
+        // false. Do not despawn, delete or remove the creature from this hook, and never keep the pointer for later:
+        // defer by GUID and look the creature up again on the next update.
+        virtual void OnCreatureRemoveWorld(Creature* creature);
+
+        // The hooks below only tell a script what happened, for every creature (pets included, no ScriptName needed).
+        // They run on the map thread after the core has run the creature's own AI for the same event, and a script
+        // can not change the AI or the outcome.
+        // A handler must not kill, despawn or teleport units, end combat or change threat synchronously: OnCreatureLeaveCombat
+        // can run inside CombatManager::EndAllPvECombat's loop over the combat references, where that frees a reference
+        // that loop still uses. Queue such work and run it on the next update.
+
+        // Called when a creature starts a fight, after the AI's JustEngagedWith (once per engagement). Only AIs that engage
+        // fire it: totems and NullCreatureAI creatures never do. Charming or possessing a creature swaps its AI without
+        // ending the engagement, so engagements can nest (engage of the own AI, engage of the pet or possess AI, then the
+        // two combat ends in reverse order).
+        virtual void OnCreatureEngage(Creature* creature, Unit* target);
+
+        // Called when a creature that is alive and in the world leaves combat. This is not evade-only: it fires on every
+        // combat end (an evade, a scripted end of the engagement, a pet or guardian whose combat ends, a charm ending).
+        // It does not fire when the creature dies (OnCreatureJustDied) or leaves the world while in combat (a dismissed
+        // pet only gets OnCreatureRemoveWorld). After a respawn a combat end can arrive without a matching
+        // OnCreatureEngage, when the creature despawned in JustDied before the core ended its engagement. Vehicle AIs
+        // (VehicleAI) may never fire it: they do not end their engagements.
+        virtual void OnCreatureLeaveCombat(Creature* creature);
+
+        // Called when a creature dies, after the AI's JustDied. killer can be null. The creature may already be out of
+        // the world and OnCreatureRemoveWorld may have fired (a summon whose JustDied despawns it): check IsInWorld() and
+        // do not keep the pointer.
+        virtual void OnCreatureJustDied(Creature* creature, Unit* killer);
+
+        // Called when a living creature appears in the world after its spawn or respawn, after the AI's JustAppeared
+        // (not on every AI Reset, which also runs on evade). Not for a corpse, and not if JustAppeared despawned it.
+        virtual void OnCreatureAppear(Creature* creature);
+};
+
 class TC_GAME_API CreatureScript : public ScriptObject
 {
     protected:
@@ -493,6 +552,35 @@ class TC_GAME_API CreatureScript : public ScriptObject
 
         // Called when a CreatureAI object is needed for the creature.
         virtual CreatureAI* GetAI(Creature* creature) const = 0;
+};
+
+class TC_GAME_API AllGameObjectScript : public ScriptObject
+{
+    protected:
+
+        explicit AllGameObjectScript(char const* name) noexcept;
+
+    public:
+
+        ~AllGameObjectScript();
+
+        // Called when a gameobject is added to the world (map thread, maps update in parallel). Transports (boats,
+        // zeppelins) fire add and remove world at every map crossing on the same gameobject, so it is not one-time.
+        virtual void OnGameObjectAddWorld(GameObject* go);
+
+        // Called when a gameobject has been removed from the world (map thread). IsInWorld() is already false and the
+        // gameobject is out of the map's stores. Do not despawn, delete or remove the gameobject from this hook, and
+        // never keep the pointer for later: defer by GUID and look the gameobject up again on the next update.
+        virtual void OnGameObjectRemoveWorld(GameObject* go);
+
+        // Called when a player uses a gameobject and the use passed the core's checks: after the AI's OnGossipHello
+        // (also when the AI handled the use), and for a use the AI did not handle after the cooldown check. It is not
+        // called for a use that the core rejects (cooldown, immunity flag), and only for players as users. It only tells
+        // a script what happened: it can not change the AI or the outcome, and it runs for every gameobject, also those
+        // without a ScriptName (map thread). The gameobject can still be removed by the script (the core stops the use
+        // then), but prefer to defer that to the next update. When the AI handled the use, IsInWorld() may already be
+        // false here: OnGossipHello can remove the gameobject as part of a valid use.
+        virtual void OnGameObjectUse(GameObject* go, Player* player);
 };
 
 class TC_GAME_API GameObjectScript : public ScriptObject
@@ -906,6 +994,104 @@ class TC_GAME_API PlayerScript : public ScriptObject
 
         // Called when a dungeon finder proposal is sent to a player
         virtual void OnLfgProposal(Player* player, uint32 proposalId);
+
+        // VETO hook. Default EQUIP_ERR_OK: no change without a script. A refusal makes Player::CanUseItem fail, so the
+        // item cannot be used, equipped or received (also the auction house "usable only" filter, the achievement
+        // criterion and the ammo checks). It is skipped while the player is loading. Runs often, so answer fast and do
+        // not change any state. The group loot need/greed check calls Player::CanRollNeedForItem, not this hook, so a
+        // refusal here does not change loot rolls. It runs on the thread that already runs the check (map or world
+        // thread). A handler must not kill, despawn, delete or remove anything from the world, or end combat
+        // synchronously: defer that to the next update.
+        virtual InventoryResult OnCanUseItem(Player const* player, ItemTemplate const* proto);
+
+        // The four hooks below are notifications only and run on the map thread, inside the code path that changes the
+        // state they name. A handler must not kill, despawn, delete, remove from the world or end combat synchronously
+        // inside them; defer that to the next update. Nothing in the core registers them.
+
+        // Called after a player entered combat (map thread). enemy is a unit it is now in combat with; it can be null.
+        virtual void OnEnterCombat(Player* player, Unit* enemy);
+
+        // Called after a player left combat (map thread).
+        virtual void OnLeaveCombat(Player* player);
+
+        // Called after a dead player was brought back to life, health and power restored (map thread).
+        virtual void OnResurrect(Player* player);
+
+        // Called when environmental damage killed the player. type is an EnviromentalDamage value (fall, lava, drowning, ...).
+        virtual void OnEnvironmentalDeath(Player* player, uint8 type);
+
+        // The item notifications below are notify-only and run on the world or map thread that already runs the code. Nothing
+        // fires unless a script overrides them, so a player without such a script sees no change. A handler must not kill,
+        // despawn or remove anything from the world synchronously, and must not destroy or move the item while the hook
+        // runs; do that on the next update instead.
+
+        // Called after an item was put into an equipment slot and its stats applied (world or map thread). Not while the player loads.
+        virtual void OnItemEquip(Player* player, Item* item, uint8 bag, uint8 slot);
+
+        // Called after an item left an equipment slot: moved, swapped or destroyed (world or map thread). On destroy the item is
+        // deleted right after the call; do not keep the pointer.
+        virtual void OnItemUnequip(Player* player, Item* item, uint8 bag, uint8 slot);
+
+        // Called after a new item, or an item from another owner (trade, mail, guild bank), was stored in the player's
+        // bags or equipped straight from a vendor, quest reward or the character bank (world or map thread). Not for moves
+        // inside the player's own inventory. item is the stack it ended up in.
+        virtual void OnItemAdd(Player* player, Item* item);
+
+        // Called after a trade completed: both sides' items are in their new bags, the gold is with its new owner and
+        // both inventories were saved (world session update, once per trade). trader is the other player. Notify-only:
+        // the trade is complete either way. A handler must not kill, despawn, delete, remove from the world or end
+        // combat synchronously; defer that to the next update.
+        virtual void OnTradeCompleted(Player* player, Player* trader);
+
+        // Called after a player's mail was saved and is on its way to the recipient (world session update, also from
+        // the asynchronous mail count check). money and cod are in copper; hasItems says whether the mail carries
+        // attachments. Notify-only: the mail is sent either way. A handler must not kill, despawn, delete, remove from
+        // the world or end combat synchronously; defer that to the next update.
+        virtual void OnMailSent(Player* player, ObjectGuid receiverGuid, ObjectGuid mailbox, std::string const& subject,
+            std::string const& body, uint64 money, uint64 cod, bool hasItems);
+
+        // Called for every client area trigger a player enters (entered = true) or leaves, after the core's distance and
+        // condition checks and before the trigger's own AreaTriggerScript (world session update). It also fires for
+        // triggers without an areatrigger_scripts row. Notify-only: the core then runs the trigger's script and its own
+        // handling (teleport, rest, quest exploration) unchanged. A handler must not kill, despawn, delete, remove from
+        // the world or end combat synchronously; defer that to the next update.
+        virtual void OnAreaTrigger(Player* player, AreaTriggerEntry const* trigger, bool entered);
+
+        // Called after a player received looted money, once for each group member that got a share. amount is the money
+        // added, in copper. Notify-only. Runs on the world thread, in the loot money opcode. A handler must not kill,
+        // despawn, delete, remove from the world or end combat synchronously; defer that to the next update.
+        virtual void OnLootMoney(Player* player, uint64 amount);
+
+        // Called after a player abandoned a quest from the quest log. Not called for quests the core removes itself.
+        // Notify-only. Runs on the world thread, in the quest log remove opcode. A handler must not kill, despawn,
+        // delete, remove from the world or end combat synchronously; defer that to the next update.
+        virtual void OnQuestAbandon(Player* player, uint32 questId);
+
+        // Called after a player learned a talent and its spell was learned as well. Notify-only. Runs on the world
+        // thread, in the talent opcode. A handler must not kill, despawn, delete, remove from the world or end combat
+        // synchronously; defer that to the next update.
+        virtual void OnLearnTalent(Player* player, uint32 talentId, uint32 spellId);
+
+        // Called after a skill's stored value changed, with the old and the new value (not while the player loads).
+        // A profession child line reports its own change. Notify-only. Runs on the thread that already runs the change
+        // (map or world thread). A handler must not kill, despawn, delete, remove from the world or end combat
+        // synchronously; defer that to the next update.
+        virtual void OnSkillChange(Player* player, uint32 skillId, uint16 oldValue, uint16 newValue);
+
+        // Called after a player in the world learned a new spell (not for spells restored at login). Notify-only. Runs
+        // on the thread that already runs the change (map or world thread). A handler must not kill, despawn, delete,
+        // remove from the world or end combat synchronously; defer that to the next update.
+        virtual void OnLearnSpell(Player* player, uint32 spellId);
+
+        // Called after a player learned a new flight path node. Notify-only. Runs on the thread that already runs the
+        // change (world thread from the taxi opcodes and gossip, map thread from a spell). A handler must not kill,
+        // despawn, delete, remove from the world or end combat synchronously; defer that to the next update.
+        virtual void OnDiscoverTaxi(Player* player, uint32 taxiNodeId);
+
+        // Called after a text emote resolved to its animation emote (an Emote value), after OnTextEmote. Notify-only.
+        // Runs on the world thread, in the text emote opcode. A handler must not kill, despawn, delete, remove from
+        // the world or end combat synchronously; defer that to the next update.
+        virtual void OnEmote(Player* player, uint32 emote);
 };
 
 class TC_GAME_API AccountScript : public ScriptObject
@@ -1011,6 +1197,19 @@ class TC_GAME_API GroupScript : public ScriptObject
         // Called when a player sets a member's party role with CMSG_SET_ROLE (the role menu), after the role is stored.
         // Roles are LfgRoles masks (tank 0x02, healer 0x04, damage 0x08; 0 = no role).
         virtual void OnMemberRoleSet(Group* group, ObjectGuid setter, ObjectGuid target, uint8 oldRole, uint8 newRole);
+
+        // Called after a group was created, its leader added and it was added to the group manager, for every group
+        // (party, battleground, dungeon finder and bot groups too). A script can look the group up by its GUID. Runs on
+        // the thread that already runs that path: the world session update for an accepted party invite, the world
+        // update for a dungeon finder group, the map update for a battleground group. Notify-only: the hook cannot
+        // change the group. A handler must not delete the group, remove its members, despawn units, remove them from
+        // the world or end combat synchronously; defer that work to the next update.
+        virtual void OnCreate(Group* group, ObjectGuid leaderGuid);
+
+        // Called after a player accepted a group invite and was added to the group (world session update). Notify-only:
+        // the player is a member either way. A handler must not delete the group, remove its members, despawn units,
+        // remove them from the world or end combat synchronously; defer that work to the next update.
+        virtual void OnMemberAccepted(Group* group, Player* player);
 };
 
 class TC_GAME_API AreaTriggerEntityScript : public ScriptObject
@@ -1231,6 +1430,8 @@ class TC_GAME_API ScriptMgr
         void OnShutdown();
         bool CanCreateBattleground(uint32 battlemasterListId, uint8 bracketId);
         void OnAfterReload(std::string_view command);
+        void OnGameEventStart(uint16 eventId);
+        void OnGameEventStop(uint16 eventId);
 
     public: /* FormulaScript */
 
@@ -1262,10 +1463,25 @@ class TC_GAME_API ScriptMgr
         bool OnItemRemove(Player* player, Item* item);
         bool OnCastItemCombatSpell(Player* player, Unit* victim, SpellInfo const* spellInfo, Item* item);
 
+    public: /* AllCreatureScript */
+
+        void OnCreatureAddWorld(Creature* creature);
+        void OnCreatureRemoveWorld(Creature* creature);
+        void OnCreatureEngage(Creature* creature, Unit* target);
+        void OnCreatureLeaveCombat(Creature* creature);
+        void OnCreatureJustDied(Creature* creature, Unit* killer);
+        void OnCreatureAppear(Creature* creature);
+
     public: /* CreatureScript */
 
         bool CanCreateCreatureAI(uint32 scriptId) const;
         CreatureAI* GetCreatureAI(Creature* creature);
+
+    public: /* AllGameObjectScript */
+
+        void OnGameObjectAddWorld(GameObject* go);
+        void OnGameObjectRemoveWorld(GameObject* go);
+        void OnGameObjectUse(GameObject* go, Player* player);
 
     public: /* GameObjectScript */
 
@@ -1390,7 +1606,25 @@ class TC_GAME_API ScriptMgr
         bool OnPlayerGroupFinderJoinRequest(Player* member, Player* applicant);
         void OnPlayerGroupFinderSearch(Player* searcher);
         void OnPlayerLfgProposal(Player* player, uint32 proposalId);
+        void OnPlayerItemEquip(Player* player, Item* item, uint8 bag, uint8 slot);
+        void OnPlayerItemUnequip(Player* player, Item* item, uint8 bag, uint8 slot);
+        void OnPlayerItemAdd(Player* player, Item* item);
+        void OnPlayerLootMoney(Player* player, uint64 amount);
+        void OnPlayerQuestAbandon(Player* player, uint32 questId);
+        void OnPlayerLearnTalent(Player* player, uint32 talentId, uint32 spellId);
+        void OnPlayerSkillChange(Player* player, uint32 skillId, uint16 oldValue, uint16 newValue);
+        void OnPlayerLearnSpell(Player* player, uint32 spellId);
+        void OnPlayerDiscoverTaxi(Player* player, uint32 taxiNodeId);
+        void OnPlayerEmote(Player* player, uint32 emote);
         void OnPlayerChoiceResponse(WorldObject* object, Player* player, PlayerChoice const* choice, PlayerChoiceResponse const* response, uint16 clientIdentifier);
+        InventoryResult OnPlayerCanUseItem(Player const* player, ItemTemplate const* proto);
+        void OnPlayerEnterCombat(Player* player, Unit* enemy);
+        void OnPlayerLeaveCombat(Player* player);
+        void OnPlayerResurrect(Player* player);
+        void OnPlayerEnvironmentalDeath(Player* player, uint8 type);
+        void OnPlayerTradeCompleted(Player* player, Player* trader);
+        void OnPlayerMailSent(Player* player, ObjectGuid receiverGuid, ObjectGuid mailbox, std::string const& subject,
+            std::string const& body, uint64 money, uint64 cod, bool hasItems);
 
     public: /* AccountScript */
 
@@ -1425,6 +1659,8 @@ class TC_GAME_API ScriptMgr
         void OnGroupDisband(Group* group);
         void OnGroupSubgroupChange(Group* group, ObjectGuid guid, uint8 subgroup);
         void OnGroupMemberRoleSet(Group* group, ObjectGuid setter, ObjectGuid target, uint8 oldRole, uint8 newRole);
+        void OnGroupCreate(Group* group, ObjectGuid leaderGuid);
+        void OnGroupMemberAccepted(Group* group, Player* player);
 
     public: /* UnitScript */
 

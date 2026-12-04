@@ -45,6 +45,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ReputationMgr.h"
+#include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
@@ -589,6 +590,11 @@ std::string Battleground::DescribeIndoors(Player const* player) const
     AreaTableEntry const* area = sAreaTableStore.LookupEntry(player->GetAreaId());
     return Trinity::StringFormat("wmo mogp 0x{:X} (0x8 exterior {}, 0x2000 interior {}) root {} adt {} group {}, {} flags 0x{:X}, area {} flags 0x{:X}",
         mogp, (mogp & 0x8) != 0, (mogp & 0x2000) != 0, rootId, adtId, groupId, row, rowFlags, player->GetAreaId(), area ? uint32(area->Flags[0]) : 0u);
+}
+
+uint8 Battleground::GetLfgRole(ChrSpecializationEntry const* spec)
+{
+    return uint8(spec ? spec->GetRole() : ChrSpecializationRole::Dps);
 }
 
 char const* Battleground::GetMountRefusal(Player const* player) const
@@ -1245,6 +1251,7 @@ void Battleground::AddOrSetPlayerToCorrectBgGroup(Player* player, Team team)
         SetBgRaid(team, group);
         group->Create(player);
         sGroupMgr->AddGroup(group);
+        sScriptMgr->OnGroupCreate(group, group->GetLeaderGUID());
         Seconds countdownMaxForBGType = Seconds(StartDelayTimes[BG_STARTING_EVENT_FIRST]  / 1000);
         if (_preparationStartTime)
             group->StartCountdown(CountdownTimerType::Pvp, countdownMaxForBGType, _preparationStartTime);
@@ -1444,6 +1451,7 @@ void Battleground::BuildPvPLogDataPacket(WorldPackets::Battleground::PVPMatchSta
             playerData.Race = player->GetRace();
             playerData.Class = player->GetClass();
             playerData.HonorLevel = player->GetHonorLevel();
+            playerData.Role = GetLfgRole(player->GetPrimarySpecializationEntry());
 
             pvpLogData.Statistics.push_back(playerData);
         }
