@@ -107,6 +107,11 @@ namespace ClassStance
     void DeleteTalents(ObjectGuid guid);
     // a class stance began or ended (Player::SetClassStance)
     void OnStanceChanged(Player* player, uint8 oldClass);
+    // The form the client is shown. A form of a class other than the one fought as (a warrior's Battle Stance in Mage Stance,
+    // a druid's Cat Form in Rogue Stance) shows as no form: the client pages the main action bar by the form, so the stance's
+    // bar moved with the warrior stance it was entered in. The aura and its effects stay; the form shows again in its class.
+    bool IsFormShown(Player const* player, SpellInfo const* formSpell);
+    void UpdateShownForm(Player* player);       // after a stance change: shows or hides the form of the shapeshift aura
 
     // the addon's messages (prefix AddonPrefix, whispers the player sends to themselves) and the server's answers
     constexpr char AddonPrefix[] = "FSTANCE";

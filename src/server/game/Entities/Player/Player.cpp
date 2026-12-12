@@ -27531,6 +27531,7 @@ void Player::SetClassStance(uint8 classId)
 
     uint8 const oldClass = m_classStance;
     m_classStance = classId;
+    ClassStance::UpdateShownForm(this);     // before the power type and stats, which a druid form changes
     UpdateDisplayPower();
     if (IsInWorld())
         UpdateAllStats();

@@ -2048,6 +2048,9 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
         // add the shapeshift aura's boosts
         if (prevForm != form)
             HandleShapeshiftBoosts(target, true);
+        // Classic 1.60 class stances: a form of a class other than the stance's shows as none (ClassStance::IsFormShown)
+        if (Player* player = target->ToPlayer(); player && !ClassStance::IsFormShown(player, GetSpellInfo()))
+            player->SetShapeshiftForm(FORM_NONE);
 
         if (modelid > 0)
         {

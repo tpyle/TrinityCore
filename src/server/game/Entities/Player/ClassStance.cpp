@@ -10,6 +10,7 @@
 #include "Log.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -580,6 +581,25 @@ namespace ClassStance
     void DeleteTalents(ObjectGuid guid)
     {
         CharacterDatabase.PExecute("DELETE FROM character_class_stance_talent WHERE guid = {}", guid.GetCounter());
+    }
+
+    bool IsFormShown(Player const* player, SpellInfo const* formSpell)
+    {
+        if (!IsEnabled() || !player->GetClassStance())
+            return true;
+        uint8 const spellClass = GetClassOfSpell(formSpell);
+        return !spellClass || spellClass == player->GetClassStance();
+    }
+
+    void UpdateShownForm(Player* player)
+    {
+        Unit::AuraEffectList const& forms = player->GetAuraEffectsByType(SPELL_AURA_MOD_SHAPESHIFT);
+        if (forms.empty())
+            return;
+        AuraEffect const* form = forms.front();
+        ShapeshiftForm const shown = IsFormShown(player, form->GetSpellInfo()) ? ShapeshiftForm(form->GetMiscValue()) : FORM_NONE;
+        if (player->GetShapeshiftForm() != shown)
+            player->SetShapeshiftForm(shown);
     }
 
     void OnStanceChanged(Player* player, uint8 oldClass)
