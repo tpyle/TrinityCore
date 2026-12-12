@@ -6417,7 +6417,7 @@ void Player::UpdateSkillsForLevel()
 
         if (GetSkillRangeType(rcEntry) == SKILL_RANGE_LEVEL)
         {
-            if (rcEntry->Flags & SKILL_FLAG_ALWAYS_MAX_VALUE)
+            if ((rcEntry->Flags & SKILL_FLAG_ALWAYS_MAX_VALUE) || pskill == SKILL_POISONS)   // Poisons: see LearnDefaultSkill
                 SetSkillRank(itr->second.pos, maxSkill);
 
             SetSkillMaxRank(itr->second.pos, maxSkill);
@@ -27551,7 +27551,9 @@ void Player::LearnDefaultSkill(SkillRaceClassInfoEntry const* rcInfo)
         {
             uint16 skillValue = 1;
             uint16 maxValue = GetMaxSkillValueForLevel();
-            if (rcInfo->Flags & SKILL_FLAG_ALWAYS_MAX_VALUE)
+            // Classic 1.60: Poisons has no skill-ups (its recipes name no difficulty ranks in this client), so like a skill
+            // flagged always-max it is 5 per level; the trainers' poison ranks ask for it (Instant Poison II 120 at level 28)
+            if ((rcInfo->Flags & SKILL_FLAG_ALWAYS_MAX_VALUE) || skillId == SKILL_POISONS)
                 skillValue = maxValue;
             else if (GetClass() == CLASS_DEATH_KNIGHT)
                 skillValue = std::min(std::max<uint16>({ 1, uint16((GetLevel() - 1) * 5) }), maxValue);
