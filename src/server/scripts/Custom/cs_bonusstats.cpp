@@ -2,7 +2,7 @@
  * .bonusstats show|grant|take|set: permanent stats given to one character, on top of gear, buffs and levels.
  *
  * Bonuses are kept in characters.character_bonus_stat (custom-sql/026_bonus_stats.sql) and applied at every
- * login the way gear applies its stats: primary stats, armor, health and mana as base values (white in the
+ * login the way gear applies its stats: primary stats, armor, health, mana, rage and energy as base values (white in the
  * character pane, and scaled by percentage buffs), ratings through the combat rating system (in this client
  * 10 hit rating = 1% hit, 14 crit rating = 1% crit, 10 haste rating = 1% haste, at every level). Level-ups
  * never reset these modifiers, so the bonuses last until changed. Works on offline characters too: their
@@ -60,13 +60,21 @@ constexpr BonusStat BONUS_STATS[] =
     { 22, "armor",       BonusKind::UnitMod,     { UNIT_MOD_ARMOR,  -1, -1 } },
     { 23, "health",      BonusKind::UnitMod,     { UNIT_MOD_HEALTH, -1, -1 } },
     { 24, "mana",        BonusKind::UnitMod,     { UNIT_MOD_MANA,   -1, -1 } },
+    // Values[1] for a power: its internal units per point (rage is kept in tenths: 100 rage is 1000)
+    { 25, "rage",        BonusKind::UnitMod,     { UNIT_MOD_RAGE,   10, -1 } },
+    { 26, "energy",      BonusKind::UnitMod,     { UNIT_MOD_ENERGY, -1, -1 } },
 };
 
 constexpr uint32 MAX_BONUS = 100000;
 
-// The stat Tomes' spells (custom-sql 066, tools/bonus_tomes.py): 8104002 + n adds 1 to BONUS_TOMES[n]
-constexpr uint32 FIRST_STAT_TOME_SPELL = 8104002;
-constexpr uint8 BONUS_TOMES[] = { 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24 };
+// The stat Tomes' spells (custom-sql 066, tools/bonus_tomes.py; BonusLoot::StatTomes): each adds 1 to its stat's key
+constexpr std::pair<uint32, uint8> BONUS_TOMES[] =
+{
+    { 8104002,  1 }, { 8104003,  2 }, { 8104004,  3 }, { 8104005,  4 }, { 8104006,  5 }, { 8104007, 10 }, { 8104008, 11 },
+    { 8104009, 12 }, { 8104010, 13 }, { 8104011, 14 }, { 8104012, 15 }, { 8104013, 16 }, { 8104014, 20 }, { 8104015, 21 },
+    { 8104016, 22 }, { 8104017, 23 }, { 8104018, 24 },
+    { 8104028, 25 }, { 8104029, 26 },   // rage, energy (8104019-8104027 are the class stances)
+};
 static_assert(std::size(BONUS_TOMES) == std::size(BONUS_STATS));
 
 BonusStat const* FindStat(std::string_view name)
@@ -101,7 +109,7 @@ void ApplyBonus(Player* player, BonusStat const& stat, int32 amount, bool apply)
                     player->ApplyRatingMod(CombatRating(rating), amount, apply);
             break;
         case BonusKind::UnitMod:
-            player->HandleStatFlatModifier(UnitMods(stat.Values[0]), BASE_VALUE, float(amount), apply);
+            player->HandleStatFlatModifier(UnitMods(stat.Values[0]), BASE_VALUE, float(amount * std::max(stat.Values[1], 1)), apply);
             break;
         case BonusKind::AttackPower:
             player->HandleAttackPowerModifier(AttackPowerModIndex::Melee, AttackPowerModType::FlatPositive, float(amount), apply);
@@ -295,13 +303,15 @@ public:
     }
 };
 
-// 8104002-8104018 - Tome of <stat>: +1 to the Tome's stat. Refused (and the Tome kept) at the cap of MAX_BONUS.
+// 8104002-8104018, 8104028-8104029 - Tome of <stat>: +1 to the Tome's stat. Refused (and the Tome kept) at the cap of MAX_BONUS.
 class spell_bonus_tome_stat : public SpellScript
 {
     BonusStat const* GetTomeStat() const
     {
-        uint32 index = GetSpellInfo()->Id - FIRST_STAT_TOME_SPELL;
-        return index < std::size(BONUS_TOMES) ? FindStat(BONUS_TOMES[index]) : nullptr;
+        for (auto const& [spellId, key] : BONUS_TOMES)
+            if (spellId == GetSpellInfo()->Id)
+                return FindStat(key);
+        return nullptr;
     }
 
     bool Load() override

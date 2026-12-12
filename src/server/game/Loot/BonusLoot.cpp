@@ -81,7 +81,7 @@ namespace BonusLoot
                 return tomes;
 
         if (roll_chance(StatTomeChance(creature, encounterBoss)))
-            tomes.push_back(FirstStatTome + urand(0, StatTomeCount - 1));
+            tomes.push_back(StatTomes[urand(0, std::size(StatTomes) - 1)]);
         if (roll_chance(config.TalentChance))
             tomes.push_back(TalentTome);
         return tomes;
