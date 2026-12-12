@@ -234,6 +234,12 @@ namespace Trainer
 
             player->LearnSpell(trainerSpell->SpellId, dependent);
 
+            // Hunter Stance: no Beast Training window for a non-hunter, so the pet learns the ability now (Pet::LearnOwnerBeastTraining)
+            if (Pet::GetTrainerTaughtPetSpell(trainerSpell->SpellId))
+                if (Pet* pet = player->GetPet())
+                    if (!pet->LearnOwnerBeastTraining() && player->GetClass() != CLASS_HUNTER)
+                        ChatHandler(player->GetSession()).SendSysMessage("Your pet cannot learn that now: it lacks the training points, or its family cannot have it. It will learn it when it can.");
+
             // a bought class stance (ClassStance.h) opens the trainer's class spells: show them without reopening the window
             if (ClassStance::GetClassForSpell(trainerSpell->SpellId))
                 SendSpells(npc, player, player->GetSession()->GetSessionDbLocaleIndex());

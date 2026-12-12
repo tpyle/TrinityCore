@@ -129,6 +129,9 @@ class TC_GAME_API Pet final : public Guardian
         static bool IsTrainerTaughtPetSpell(uint32 petSpellId);
         static bool IsPetUntrainGossipOption(int32 gossipOptionId);
         bool KnowsSpellOrHigherRank(uint32 spellId) const;
+        // Hunter Stance (ClassStance.h): the client opens Beast Training only for a hunter, so a non-hunter's pet never learned
+        // what its owner bought from a pet trainer. This teaches it every such ability it can have, as Beast Training would.
+        uint32 LearnOwnerBeastTraining();                                // spells learned
         uint32 UntrainTrainerSpells();                                   // spells removed
 
         // Classic 1.60 (vanilla): a tamed beast keeps the abilities it had in the wild (classic_pet_tame_spell: Blizzard's

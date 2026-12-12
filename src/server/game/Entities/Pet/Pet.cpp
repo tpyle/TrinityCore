@@ -560,6 +560,8 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         // must be after SetMinion (owner guid check)
         LoadTemplateImmunities(0);
         m_loading = false;
+
+        LearnOwnerBeastTraining();   // Hunter Stance: what its owner bought from pet trainers
     });
 
     return true;
@@ -1013,6 +1015,7 @@ void Pet::GivePetLevel(uint8 level)
 
     InitStatsForLevel(level);
     InitLevelupSpellsForLevel();
+    LearnOwnerBeastTraining();       // Hunter Stance: ranks the new level allows
 }
 
 bool Pet::CreateBaseAtCreature(Creature* creature)
@@ -1167,6 +1170,7 @@ bool Pet::ModifyLoyalty(int32 addvalue)
     {
         m_loyaltyLevel = loyaltyLevel;
         UpdateTrainingPoints();
+        LearnOwnerBeastTraining();   // Hunter Stance: the training points the new loyalty level gives
     }
 
     // the client reads loyalty only from the stable pet values: sent on level changes alone, the points it shows never moved
@@ -1275,6 +1279,65 @@ bool Pet::IsTrainerTaughtPetSpell(uint32 petSpellId)
 bool Pet::IsPetUntrainGossipOption(int32 gossipOptionId)
 {
     return gossipOptionId >= 96000000 && gossipOptionId < 97000000;
+}
+
+uint32 Pet::LearnOwnerBeastTraining()
+{
+    // A real hunter teaches its pet in the Beast Training window, which checks the training points. The client keeps that
+    // window from a non-hunter (it decides from the real class that the pet is not a hunter pet), and the bought spells only
+    // sat in its spellbook, uncastable. The server does what the window would: each ability the owner bought (a spell whose
+    // Learn Spell effect targets the pet) that the pet's family has, at the pet's level, after the lower rank, within the
+    // training points left.
+    Player* owner = GetOwner();
+    if (!owner || owner->GetClass() == CLASS_HUNTER || getPetType() != HUNTER_PET || !IsAlive() || m_loading)
+        return 0;
+
+    CreatureFamilyEntry const* family = sCreatureFamilyStore.LookupEntry(GetCreatureTemplate()->family);
+    if (!family)
+        return 0;
+
+    std::vector<std::pair<uint32, uint32>> candidates;   // pet spell, level
+    for (auto const& [spellId, playerSpell] : owner->GetSpellMap())
+    {
+        if (playerSpell.state == PLAYERSPELL_REMOVED || playerSpell.disabled)
+            continue;
+        uint32 petSpell = GetTrainerTaughtPetSpell(spellId);
+        if (!petSpell)
+            continue;
+        if (!std::any_of(family->SkillLine.begin(), family->SkillLine.end(),
+                [petSpell](int16 skill) { return skill > 0 && IsPartOfSkillLine(uint32(skill), petSpell); }))
+            continue;
+        SpellInfo const* teachInfo = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        SpellInfo const* petInfo = sSpellMgr->GetSpellInfo(petSpell, DIFFICULTY_NONE);
+        if (!teachInfo || !petInfo)
+            continue;
+        candidates.emplace_back(petSpell, std::max(teachInfo->SpellLevel, petInfo->SpellLevel));
+    }
+    std::sort(candidates.begin(), candidates.end(), [](auto const& a, auto const& b) { return a.second < b.second; });
+
+    uint32 learned = 0;
+    for (auto const& [petSpell, level] : candidates)
+    {
+        if (level > GetLevel() || KnowsSpellOrHigherRank(petSpell))
+            continue;
+        uint32 prev = sSpellMgr->GetPrevSpellInChain(petSpell);
+        if (prev && !HasSpell(prev))
+            continue;
+        // a rank costs its price minus the lower rank's (GetTrainingPointsUsed)
+        uint32 cost = GetSpellTrainingPoints(petSpell);
+        uint32 prevCost = prev ? GetSpellTrainingPoints(prev) : 0;
+        if (cost > prevCost && GetTrainingPointsUsed() + (cost - prevCost) > GetTrainingPointsTotal())
+            continue;
+        if (learnSpell(petSpell))
+        {
+            ++learned;
+            TC_LOG_DEBUG("entities.pet", "Pet::LearnOwnerBeastTraining: pet {} of {} learned {}", GetGUID().ToString(), owner->GetName(), petSpell);
+        }
+    }
+
+    if (learned)
+        SavePetToDB(PET_SAVE_AS_CURRENT);
+    return learned;
 }
 
 bool Pet::KnowsSpellOrHigherRank(uint32 spellId) const
