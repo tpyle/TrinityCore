@@ -1148,6 +1148,13 @@ bool BotSetupPipeline::RunFor(Player* bot, uint8 target_level, StateRef* known)
 
     if (state == SetupBit::AllDone)
     {
+        // GiveLevel fills health at the new level, but the gear and talents after it raise the maximum, so a new bot came
+        // into the world at about half health and mana. It starts full.
+        if (bot->IsAlive() && !bot->IsInCombat())
+        {
+            bot->SetFullHealth();
+            bot->SetFullPower(POWER_MANA);
+        }
         TC_LOG_INFO("playerbot.v2", "[BotSetupPipeline] complete for char {} L{} (guid={})",
                     bot->GetName(), uint32(bot->GetLevel()), char_guid);
         return true;
