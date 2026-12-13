@@ -127,6 +127,8 @@ namespace
         Playerbot::Role role = Playerbot::Role::Dps;
         uint32 spec = 0;        // a Classic spec id (retail numbering: 64 Frost, 257 Holy)
         std::array<int32, 3> weapons = { };   // drawn in her main hand, off hand and ranged slot (0 none)
+        std::array<int32, EQUIPMENT_SLOT_END> outfit = { };   // her lore creature's outfit item per armour slot (0 none)
+        std::vector<UF::ChrCustomizationChoice> choices;     // her lore creature's face, hair and skin
         ObjectGuid guid;        // empty until she is first summoned
     };
 
@@ -309,6 +311,32 @@ namespace
             defs.push_back(std::move(def));
         } while (result->NextRow());
 
+        // Her look (world lore_companion_look, tools/lore_companion_looks.py): the lore creature's customization choices and
+        // the outfit items (hotfixes, 098) drawn in her armour slots.
+        if (QueryResult looks = WorldDatabase.Query("SELECT Companion, Kind, Slot, Value FROM lore_companion_look ORDER BY Companion, Kind, Slot"))
+        {
+            do
+            {
+                Field* fields = looks->Fetch();
+                std::string const id = Lower(fields[0].GetString());
+                auto def = std::ranges::find(defs, id, &CompanionDef::id);
+                if (def == defs.end())
+                    continue;
+                std::string const kind = fields[1].GetString();
+                uint32 const slot = fields[2].GetUInt32();
+                uint32 const value = fields[3].GetUInt32();
+                if (kind == "slot" && slot < EQUIPMENT_SLOT_END)
+                    def->outfit[slot] = int32(value);
+                else if (kind == "option")
+                {
+                    UF::ChrCustomizationChoice choice;
+                    choice.ChrCustomizationOptionID = slot;
+                    choice.ChrCustomizationChoiceID = value;
+                    def->choices.push_back(choice);
+                }
+            } while (looks->NextRow());
+        }
+
         // Her character, once she has one. A character deleted since is forgotten, and made again at the next summon.
         if (QueryResult chars = CharacterDatabase.Query("SELECT Id, Guid FROM lore_companion_character"))
         {
@@ -407,15 +435,15 @@ namespace
     // Model and level
     // ---------------------------------------------------------------------
 
-    // What she is drawn wearing. The client draws a player's armour shapes and weapons from her visible item slots over any
-    // model, so the lore model would wear the bot's gear. Her armour slots are drawn empty, so the model's own outfit shows,
-    // and her hands hold the lore creature's weapons. The picture only: the items she fights with stay. Anything that redraws
+    // What she is drawn wearing. The client draws a player from her customizations and her visible item slots, never from a
+    // creature model's own outfit, so her armour slots draw the lore creature's outfit pieces (look-only hotfix items, 098)
+    // and her hands the lore creature's weapons; a slot the creature has nothing in is drawn empty. The picture only: the items she fights with stay. Anything that redraws
     // a slot (equipping, a regear) puts the real item back, until the next second's check here.
     void ApplyLook(Player* bot, CompanionDef const& def)
     {
         for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
         {
-            int32 wanted = 0;
+            int32 wanted = def.outfit[slot];
             if (slot == EQUIPMENT_SLOT_MAINHAND)
                 wanted = def.weapons[0];
             else if (slot == EQUIPMENT_SLOT_OFFHAND)
@@ -426,6 +454,27 @@ namespace
             if (shown.ItemID != wanted || shown.HasTransmog || shown.ItemVisual || shown.ItemAppearanceModID)
                 bot->SetVisibleItemSlotOverride(slot, wanted);
         }
+    }
+
+    // Her face, hair and skin: the lore creature's choices over her own (kept for any option the creature has none for).
+    // Saved with her character, so this changes something only the first time.
+    void ApplyCustomizations(Player* bot, CompanionDef const& def)
+    {
+        if (def.choices.empty())
+            return;
+        std::vector<UF::ChrCustomizationChoice> wanted(def.choices);
+        for (UF::ChrCustomizationChoice const& own : bot->m_playerData->Customizations)
+            if (std::ranges::none_of(def.choices, [&own](UF::ChrCustomizationChoice const& c) { return c.ChrCustomizationOptionID == own.ChrCustomizationOptionID; }))
+                wanted.push_back(own);
+        std::ranges::sort(wanted, std::ranges::less(), &UF::ChrCustomizationChoice::ChrCustomizationOptionID);
+
+        auto const& current = bot->m_playerData->Customizations;
+        bool same = current.size() == wanted.size();
+        for (uint32 i = 0; same && i < wanted.size(); ++i)
+            same = current[i].ChrCustomizationOptionID == wanted[i].ChrCustomizationOptionID
+                && current[i].ChrCustomizationChoiceID == wanted[i].ChrCustomizationChoiceID;
+        if (!same)
+            bot->SetCustomizations(Trinity::Containers::MakeIteratorPair(wanted.begin(), wanted.end()));
     }
 
     // Her own look is the lore model: native, so anything that restores a player's look (a polymorph or a flight ending) puts
@@ -447,7 +496,10 @@ namespace
                 bot->SetDisplayId(def.displayId);
         }
         if (def.displayId)
+        {
+            ApplyCustomizations(bot, def);
             ApplyLook(bot, def);
+        }
         if (def.scale > 0.f && std::abs(bot->GetObjectScale() - def.scale) > 0.001f)
             bot->SetObjectScale(def.scale);
         if (!bot->HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN))
