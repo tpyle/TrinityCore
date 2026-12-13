@@ -295,6 +295,28 @@ public:
             if (BonusStat const* stat = FindStat(fields[0].GetUInt8()))
                 ApplyBonus(player, *stat, int32(fields[1].GetUInt32()), true);
         } while (result->NextRow());
+
+        // Player::LoadFromDB put back the saved health and power before this, capped at the maximum without the bonuses
+        // (stamina, health, intellect, mana): put back what was saved, now under the real maximum. The row still holds the
+        // values from the last save, since nothing has saved the character since it was loaded.
+        if (!player->IsAlive())
+            return;
+        QueryResult saved = CharacterDatabase.PQuery("SELECT health, power1, power2, power3, power4, power5, power6, power7, power8, "
+            "power9, power10 FROM characters WHERE guid = {}", player->GetGUID().GetCounter());
+        if (!saved)
+            return;
+        Field* fields = saved->Fetch();
+        uint64 const health = std::min<uint64>(fields[0].GetUInt32(), player->GetMaxHealth());
+        if (health > player->GetHealth())
+            player->SetHealth(health);
+        ClassPowerTypes const powerTypes = player->GetPowerTypes();
+        for (uint32 i = 0; i < powerTypes.PowerTypeCount && i < 10; ++i)
+        {
+            Powers const power = powerTypes.PowerType[i];
+            int32 const value = std::min<int32>(fields[1 + i].GetInt32(), player->GetMaxPower(power));
+            if (value > player->GetPower(power))
+                player->SetPower(power, value);
+        }
     }
 
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
