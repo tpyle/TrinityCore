@@ -377,7 +377,8 @@ namespace
     {
         std::string const wanted = Lower(key);
         for (CompanionDef& def : defs)
-            if (def.id == wanted || Lower(def.name) == wanted)
+            if (def.id == wanted || Lower(def.name) == wanted || (!def.surname.empty() && (Lower(def.surname) == wanted
+                || Lower(def.name + " " + def.surname) == wanted)))
                 return &def;
         return nullptr;
     }
@@ -402,16 +403,23 @@ namespace
     // Model and level
     // ---------------------------------------------------------------------
 
+    // Her own look is the lore model: native, so anything that restores a player's look (a polymorph or a flight ending) puts
+    // it back. A shapeshift or a transform aura holds the current display while it lasts; otherwise the current display is
+    // put back too whenever it is not hers (checked every second, so nothing that sets it straight back to the race model wins).
     void ApplyModel(Player* bot, CompanionDef const& def)
     {
-        if (def.displayId && bot->GetNativeDisplayId() != def.displayId)
+        if (def.displayId)
         {
-            // The current display too, unless a form or a transform holds it (it falls back to the native one after).
-            uint32 const current = bot->GetDisplayId();
-            bool const plain = current == bot->GetNativeDisplayId();
-            bot->SetDisplayId(def.displayId, true);
-            if (!plain)
-                bot->SetDisplayId(current);
+            bool const held = bot->GetShapeshiftForm() != FORM_NONE || bot->HasAuraType(SPELL_AURA_TRANSFORM);
+            if (bot->GetNativeDisplayId() != def.displayId)
+            {
+                uint32 const current = bot->GetDisplayId();
+                bot->SetDisplayId(def.displayId, true);
+                if (held)
+                    bot->SetDisplayId(current);
+            }
+            else if (!held && bot->GetDisplayId() != def.displayId)
+                bot->SetDisplayId(def.displayId);
         }
         if (def.scale > 0.f && std::abs(bot->GetObjectScale() - def.scale) > 0.001f)
             bot->SetObjectScale(def.scale);
@@ -1179,6 +1187,7 @@ public:
             { "dismiss", HandleDismiss, rbac::RBAC_PERM_JOIN_NORMAL_BG, Console::No },
             { "say",     HandleSay,     rbac::RBAC_PERM_COMMAND_RELOAD, Console::No },
             { "reload",  HandleReload,  rbac::RBAC_PERM_COMMAND_RELOAD, Console::Yes },
+            { "debug",   HandleDebug,   rbac::RBAC_PERM_COMMAND_RELOAD, Console::Yes },
         };
         static ChatCommandTable commandTable =
         {
@@ -1276,6 +1285,25 @@ public:
             SetCreature(context, target);
         if (!Speak(def->guid, Lower(trigger), context, true))
             handler->SendSysMessage("No line fits that here.");
+        return true;
+    }
+
+    // What the server holds for each companion that is logged in: her display ids, gender, form and transforms.
+    static bool HandleDebug(ChatHandler* handler)
+    {
+        for (CompanionDef const& def : defs)
+        {
+            Player* bot = def.guid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(def.guid);
+            if (!bot)
+            {
+                handler->SendSysMessage(Trinity::StringFormat("{}: not logged in", def.id));
+                continue;
+            }
+            handler->SendSysMessage(Trinity::StringFormat("{} ({}): display {} native {} wanted {} gender {} native gender {} form {} "
+                "transforms {} scale {:.2f} level {} in world {}", def.id, bot->GetName(), bot->GetDisplayId(), bot->GetNativeDisplayId(),
+                def.displayId, uint32(bot->GetGender()), uint32(bot->GetNativeGender()), uint32(bot->GetShapeshiftForm()),
+                uint32(std::ranges::distance(bot->GetAuraEffectsByType(SPELL_AURA_TRANSFORM))), bot->GetObjectScale(), bot->GetLevel(), bot->IsInWorld()));
+        }
         return true;
     }
 
