@@ -355,6 +355,7 @@ namespace
                 }
                 def->guid = guid;
                 Playerbot::SetSilentBot(guid.GetCounter(), true);
+                sObjectMgr->SetReservedNameAllowed(guid.GetCounter());
             } while (chars->NextRow());
         }
     }
@@ -886,6 +887,7 @@ namespace
         def.guid = result.guid;
         created = true;
         Playerbot::SetSilentBot(def.guid.GetCounter(), true);
+        sObjectMgr->SetReservedNameAllowed(def.guid.GetCounter());
         CharacterDatabase.DirectExecute(Trinity::StringFormat(
             "REPLACE INTO lore_companion_character (Id, Guid) VALUES ('{}', {})", def.id, def.guid.GetCounter()).c_str());
         TC_LOG_INFO("scripts", "Lore companions: created {} ({})", def.name, def.guid.ToString());
@@ -899,14 +901,24 @@ namespace
         if (player->InBattleground() || player->InArena())
             return "Not in a battleground.";
 
+        // Where she really is, not what was last asked of her: in a party with its player online, or nowhere. A summon that
+        // never arrived (or a state left behind) is forgotten here, so it can be tried again.
         if (!def.guid.IsEmpty())
-            if (auto it = active.find(def.guid); it != active.end() && it->second.stage != Stage::Leaving)
+        {
+            Player* bot = ObjectAccessor::FindConnectedPlayer(def.guid);
+            Group* group = bot ? bot->GetGroup() : nullptr;
+            if (group && group == player->GetGroup())
+                return def.title + " is already with you.";
+            if (group)
+                for (GroupReference const& ref : group->GetMembers())
+                    if (Player* member = ref.GetSource(); member && member != bot && !member->GetSession()->IsBot() && member->IsInWorld())
+                        return def.title + " is with " + member->GetName() + " now.";
+            if (auto it = active.find(def.guid); it != active.end())
             {
-                if (it->second.master == player->GetGUID())
-                    return def.title + " is already with you.";
-                if (ObjectAccessor::FindConnectedPlayer(it->second.master))
-                    return def.title + " is with " + NameOf(it->second.master) + " now.";
+                std::erase_if(pendingReplies, [&def](PendingReply const& reply) { return reply.speaker == def.guid; });
+                active.erase(it);
             }
+        }
         if (CountFor(player->GetGUID()) >= cfg.MaxPerPlayer)
             return Trinity::StringFormat("You have {} lore companions with you already.", cfg.MaxPerPlayer);
         if (Group* group = player->GetGroup(); group && group->IsFull())

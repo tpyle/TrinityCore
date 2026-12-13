@@ -20050,9 +20050,11 @@ bool Player::LoadFromDB(ObjectGuid guid, CharacterDatabaseQueryHolder const& hol
 
     m_name = std::move(fields.name);
 
-    // check name limitations
-    if (ObjectMgr::CheckPlayerName(m_name, GetSession()->GetSessionDbcLocale()) != CHAR_NAME_SUCCESS ||
-        (!GetSession()->HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME) && sObjectMgr->IsReservedName(m_name)))
+    // check name limitations (a lore character the server made may carry a reserved name: SetReservedNameAllowed)
+    ResponseCodes const nameCheck = ObjectMgr::CheckPlayerName(m_name, GetSession()->GetSessionDbcLocale());
+    bool const reservedAllowed = sObjectMgr->IsReservedNameAllowed(guid.GetCounter());
+    if ((nameCheck != CHAR_NAME_SUCCESS && !(nameCheck == CHAR_NAME_RESERVED && reservedAllowed)) ||
+        (!reservedAllowed && !GetSession()->HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME) && sObjectMgr->IsReservedName(m_name)))
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_ADD_AT_LOGIN_FLAG);
         stmt->setUInt16(0, uint16(AT_LOGIN_RENAME));

@@ -44,6 +44,7 @@
 #include <iterator>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 class Item;
 class Unit;
@@ -1605,6 +1606,10 @@ class TC_GAME_API ObjectMgr
         // reserved names
         void LoadReservedPlayersNames();
         bool IsReservedName(std::string_view name) const;
+        // Characters whose name may be a reserved one, never forced to rename at login: lore characters made by the server
+        // (src/modules/LoreCompanions: "Tyrande"). Not saved: their owner registers them again at every startup.
+        void SetReservedNameAllowed(ObjectGuid::LowType guid) { _reservedNameAllowed.insert(guid); }
+        bool IsReservedNameAllowed(ObjectGuid::LowType guid) const { return _reservedNameAllowed.contains(guid); }
 
         // name with valid structure and symbols
         static ResponseCodes CheckPlayerName(std::string_view name, LocaleConstant locale, bool create = false);
@@ -1826,6 +1831,7 @@ class TC_GAME_API ObjectMgr
         //character reserved names
         typedef std::set<std::wstring> ReservedNamesContainer;
         ReservedNamesContainer _reservedNamesStore;
+        std::unordered_set<ObjectGuid::LowType> _reservedNameAllowed;
 
         GameTeleContainer _gameTeleStore;
 
