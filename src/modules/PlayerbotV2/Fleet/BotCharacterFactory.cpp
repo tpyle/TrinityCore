@@ -795,11 +795,11 @@ BotCharacterFactory::Result BotCharacterFactory::Create(
         ? ownerSession->GetSessionDbcLocale()
         : LOCALE_enUS;
     if (auto code = ObjectMgr::CheckPlayerName(normalized, nameLocale, true);
-        code != CHAR_NAME_SUCCESS)
+        code != CHAR_NAME_SUCCESS && !(code == CHAR_NAME_RESERVED && options.allowReservedName))
         return {false, fmt::format(
             "ObjectMgr::CheckPlayerName rejected '{}' with code={}", normalized, uint32(code)), {}};
 
-    if (sObjectMgr->IsReservedName(normalized))
+    if (!options.allowReservedName && sObjectMgr->IsReservedName(normalized))
         return {false, "name is reserved", {}};
 
     if (sCharacterCache->GetCharacterCacheByName(normalized))

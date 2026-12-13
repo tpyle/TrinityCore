@@ -853,6 +853,7 @@ namespace
             return true;
         Playerbot::V2::BotCharacterFactory::CreateOptions options;
         options.nameFromPool = false;
+        options.allowReservedName = true;   // lore names (Tyrande) are on the client's reserved list
         auto const created = Playerbot::V2::BotCharacterFactory::Create(session, def.name, def.race, def.cls, def.gender, def.surname, options);
         if (!created.ok)
         {

@@ -68,6 +68,9 @@ public:
         // false: the name was typed by a player, not drawn from BotNamePool. It is then never bound to or released
         // into the pool (a typed name that happens to be an unused pool row must not be pushed into the pool twice).
         bool nameFromPool = true;
+        // true: a name the client reserves (NamesReserved, reserved_name) is allowed: a lore character's own name
+        // (src/modules/LoreCompanions: "Tyrande"), which those lists keep from players.
+        bool allowReservedName = false;
         // Set: the character transaction is committed with AsyncCommitTransaction and this runs on the world thread
         // (ProcessCommitCallbacks) once the database has answered: true = the characters row is stored, false = the
         // commit failed. The caller logs the bot in from here, never before (a login racing the asynchronous INSERT
