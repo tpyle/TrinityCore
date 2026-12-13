@@ -3734,6 +3734,8 @@ void Module::OnPlayerLogin(Player* p)
     BotPersonality personality = Services::Config().random_personality()
         ? RandomPersonality(SeedForBot(id))
         : DefaultPersonality();
+    if (IsSilentBot(id))
+        personality.verbosity = Verbosity::Silent;   // speaks through another script (SetSilentBot)
     Services::Registry().register_bot(id, personality, BotRng{SeedForBot(id)});
     Services::Scheduler().register_bot(id, ActivityTier::Idle);
     // Re-apply persisted squad state (formation type/slot, follow

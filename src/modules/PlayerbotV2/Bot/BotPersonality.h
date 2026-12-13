@@ -51,4 +51,9 @@ BotPersonality DefaultPersonality();
 // gets a flavored personality (operator can override later via whisper).
 BotPersonality RandomPersonality(uint64_t seed);
 
+// Bots that speak only through another script (the lore companions, src/modules/LoreCompanions): their personality is made
+// Silent at login, so none of the module's own chatter comes from them. Any thread.
+void SetSilentBot(BotId id, bool silent);
+bool IsSilentBot(BotId id);
+
 } // namespace Playerbot

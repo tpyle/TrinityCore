@@ -1,8 +1,30 @@
 #include "BotPersonality.h"
 
 #include <cstdint>
+#include <mutex>
+#include <unordered_set>
 
 namespace Playerbot {
+
+namespace {
+std::mutex g_silent_mtx;
+std::unordered_set<BotId> g_silent;
+}
+
+void SetSilentBot(BotId id, bool silent)
+{
+    std::lock_guard lk(g_silent_mtx);
+    if (silent)
+        g_silent.insert(id);
+    else
+        g_silent.erase(id);
+}
+
+bool IsSilentBot(BotId id)
+{
+    std::lock_guard lk(g_silent_mtx);
+    return g_silent.count(id) != 0;
+}
 
 BotPersonality DefaultPersonality()
 {
