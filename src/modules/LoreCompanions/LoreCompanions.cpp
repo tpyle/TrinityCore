@@ -847,21 +847,44 @@ namespace
     }
 
     // Makes her character the first time she is summoned, on the bot module's pool account, and remembers it.
-    bool EnsureCharacter(CompanionDef& def, WorldSession* session, std::string& error)
+    // A new character's row is written asynchronously: she is logged in from onCommitted, once the database has it (a login
+    // racing the INSERT loads no row and silently fails). `created` tells the caller not to log her in itself.
+    bool EnsureCharacter(CompanionDef& def, WorldSession* session, std::string& error, bool& created)
     {
+        created = false;
         if (!def.guid.IsEmpty())
             return true;
         Playerbot::V2::BotCharacterFactory::CreateOptions options;
         options.nameFromPool = false;
-        options.allowReservedName = true;   // lore names (Tyrande) are on the client's reserved list
-        auto const created = Playerbot::V2::BotCharacterFactory::Create(session, def.name, def.race, def.cls, def.gender, def.surname, options);
-        if (!created.ok)
+        std::string const name = def.name;
+        options.onCommitted = [name](bool committed)
         {
-            error = created.reason;
-            TC_LOG_ERROR("scripts", "Lore companions: could not create {} ({})", def.name, created.reason);
+            ObjectGuid guid;
+            for (CompanionDef const& d : defs)
+                if (d.name == name)
+                    guid = d.guid;
+            if (!committed || guid.IsEmpty())
+            {
+                TC_LOG_ERROR("scripts", "Lore companions: {}'s new character was not stored", name);
+                return;
+            }
+            if (!ObjectAccessor::FindConnectedPlayer(guid))
+            {
+                auto const login = Playerbot::Services::SessionMgr().LoginBot(guid);
+                if (!login.ok)
+                    TC_LOG_ERROR("scripts", "Lore companions: {} could not log in ({})", name, login.reason);
+            }
+        };
+        options.allowReservedName = true;   // lore names (Tyrande) are on the client's reserved list
+        auto const result = Playerbot::V2::BotCharacterFactory::Create(session, def.name, def.race, def.cls, def.gender, def.surname, options);
+        if (!result.ok)
+        {
+            error = result.reason;
+            TC_LOG_ERROR("scripts", "Lore companions: could not create {} ({})", def.name, result.reason);
             return false;
         }
-        def.guid = created.guid;
+        def.guid = result.guid;
+        created = true;
         Playerbot::SetSilentBot(def.guid.GetCounter(), true);
         CharacterDatabase.DirectExecute(Trinity::StringFormat(
             "REPLACE INTO lore_companion_character (Id, Guid) VALUES ('{}', {})", def.id, def.guid.GetCounter()).c_str());
@@ -890,7 +913,8 @@ namespace
             return "Your group is full.";
 
         std::string error;
-        if (!EnsureCharacter(def, player->GetSession(), error))
+        bool created = false;
+        if (!EnsureCharacter(def, player->GetSession(), error, created))
             return "She could not be made: " + error;
 
         Playerbot::BotId const id = def.guid.GetCounter();
@@ -900,7 +924,7 @@ namespace
         if (def.spec)
             owners.SetStoredSpec(id, def.spec);
         Playerbot::Services::Population().QueueCompanionSetup(id, player->GetGUID().GetCounter(), uint8(def.role));
-        if (!ObjectAccessor::FindConnectedPlayer(def.guid))
+        if (!created && !ObjectAccessor::FindConnectedPlayer(def.guid))
         {
             auto const login = Playerbot::Services::SessionMgr().LoginBot(def.guid);
             if (!login.ok)
