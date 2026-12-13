@@ -13383,6 +13383,27 @@ void Player::SetVisibleItemSlot(uint8 slot, Item const* item)
         setVisibleItemSlot(slot, 0, 0, 0, 0, 0, 0, TransmogOutfitSlotOption::None, TransmogOutfitSlotOptionSheatheCategory::Default, false, false);
 }
 
+void Player::SetVisibleItemSlotOverride(uint8 slot, int32 itemId)
+{
+    ItemTemplate const* proto = itemId ? sObjectMgr->GetItemTemplate(itemId) : nullptr;
+    if (!proto)
+        itemId = 0;
+    ItemModifiedAppearanceEntry const* appearance = itemId ? TransmogMgr::GetItemModifiedAppearance(itemId, 0) : nullptr;
+    TransmogOutfitSlotOption const option = proto ? proto->GetWeaponTransmogOutfitSlotOption() : TransmogOutfitSlotOption::None;
+
+    auto itemField = m_values.ModifyValue(&Player::m_playerData).ModifyValue(&UF::PlayerData::VisibleItems, slot);
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::ItemID), itemId);
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::SecondaryItemModifiedAppearanceID), 0);
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::ConditionalItemAppearanceID), 0);
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::ItemAppearanceModID), uint16(0));
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::ItemVisual), uint16(0));
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::ItemModifiedAppearanceID), appearance ? appearance->ID : 0u);
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::TransmogSlotOption), AsUnderlyingType(option));
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::SheatheCategory), AsUnderlyingType(TransmogOutfitSlotOptionSheatheCategory::Default));
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::HasTransmog), false);
+    SetUpdateFieldValue(itemField.ModifyValue(&UF::VisibleItem::HasIllusion), false);
+}
+
 void Player::VisualizeItem(uint8 slot, Item* pItem)
 {
     if (!pItem)

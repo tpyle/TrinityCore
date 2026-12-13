@@ -59,6 +59,7 @@
 #include "Session/BotSessionMgr.h"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -125,6 +126,7 @@ namespace
         float scale = 1.0f;
         Playerbot::Role role = Playerbot::Role::Dps;
         uint32 spec = 0;        // a Classic spec id (retail numbering: 64 Frost, 257 Holy)
+        std::array<int32, 3> weapons = { };   // drawn in her main hand, off hand and ranged slot (0 none)
         ObjectGuid guid;        // empty until she is first summoned
     };
 
@@ -279,7 +281,7 @@ namespace
     {
         defs.clear();
         QueryResult result = WorldDatabase.Query(
-            "SELECT Id, Name, Surname, Title, Race, Class, Gender, DisplayId, Scale, Role, Spec "
+            "SELECT Id, Name, Surname, Title, Race, Class, Gender, DisplayId, Scale, Role, Spec, MainHand, OffHand, Ranged "
             "FROM lore_companion WHERE Enabled = 1 ORDER BY SortOrder, Id");
         if (!result)
         {
@@ -302,6 +304,8 @@ namespace
             std::string const role = Lower(fields[9].GetString());
             def.role      = role == "tank" ? Playerbot::Role::Tank : role == "healer" ? Playerbot::Role::Healer : Playerbot::Role::Dps;
             def.spec      = fields[10].GetUInt32();
+            for (uint8 i = 0; i < 3; ++i)
+                def.weapons[i] = int32(fields[11 + i].GetUInt32());
             defs.push_back(std::move(def));
         } while (result->NextRow());
 
@@ -403,6 +407,27 @@ namespace
     // Model and level
     // ---------------------------------------------------------------------
 
+    // What she is drawn wearing. The client draws a player's armour shapes and weapons from her visible item slots over any
+    // model, so the lore model would wear the bot's gear. Her armour slots are drawn empty, so the model's own outfit shows,
+    // and her hands hold the lore creature's weapons. The picture only: the items she fights with stay. Anything that redraws
+    // a slot (equipping, a regear) puts the real item back, until the next second's check here.
+    void ApplyLook(Player* bot, CompanionDef const& def)
+    {
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            int32 wanted = 0;
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+                wanted = def.weapons[0];
+            else if (slot == EQUIPMENT_SLOT_OFFHAND)
+                wanted = def.weapons[1];
+            else if (slot == EQUIPMENT_SLOT_RANGED)
+                wanted = def.weapons[2];
+            UF::VisibleItem const& shown = bot->m_playerData->VisibleItems[slot];
+            if (shown.ItemID != wanted || shown.HasTransmog || shown.ItemVisual || shown.ItemAppearanceModID)
+                bot->SetVisibleItemSlotOverride(slot, wanted);
+        }
+    }
+
     // Her own look is the lore model: native, so anything that restores a player's look (a polymorph or a flight ending) puts
     // it back. A shapeshift or a transform aura holds the current display while it lasts; otherwise the current display is
     // put back too whenever it is not hers (checked every second, so nothing that sets it straight back to the race model wins).
@@ -421,6 +446,8 @@ namespace
             else if (!held && bot->GetDisplayId() != def.displayId)
                 bot->SetDisplayId(def.displayId);
         }
+        if (def.displayId)
+            ApplyLook(bot, def);
         if (def.scale > 0.f && std::abs(bot->GetObjectScale() - def.scale) > 0.001f)
             bot->SetObjectScale(def.scale);
         if (!bot->HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN))

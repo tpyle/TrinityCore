@@ -1694,6 +1694,9 @@ class TC_GAME_API Player final : public Unit, public GridObject<Player>
         void QuickEquipItem(uint16 pos, Item* pItem);
         void VisualizeItem(uint8 slot, Item* pItem);
         void SetVisibleItemSlot(uint8 slot, Item const* item);
+        // Draws itemId in a visible equipment slot (0: nothing) in place of what is equipped there: the picture only, the item
+        // and its stats stay. The next SetVisibleItemSlot of that slot (equipping, transmog) draws the real one again.
+        void SetVisibleItemSlotOverride(uint8 slot, int32 itemId);
         void RefreshVisibleItemEnchantment(Item const* item, bool temporary);
         Item* BankItem(ItemPosCountVec const& dest, Item* pItem, bool update);
         void RemoveItem(uint8 bag, uint8 slot, bool update);
