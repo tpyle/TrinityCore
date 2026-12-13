@@ -129,6 +129,7 @@ namespace
         std::array<int32, 3> weapons = { };   // drawn in her main hand, off hand and ranged slot (0 none)
         std::array<int32, EQUIPMENT_SLOT_END> outfit = { };   // her lore creature's outfit item per armour slot (0 none)
         std::vector<UF::ChrCustomizationChoice> choices;     // her lore creature's face, hair and skin
+        bool hasLook = false;                                // lore_companion_look has rows for her (a look built by hand when she has no lore display)
         ObjectGuid guid;        // empty until she is first summoned
 
         // For messages: the companion's own pronouns (gender 0 male, 1 female)
@@ -329,13 +330,17 @@ namespace
                 uint32 const slot = fields[2].GetUInt32();
                 uint32 const value = fields[3].GetUInt32();
                 if (kind == "slot" && slot < EQUIPMENT_SLOT_END)
+                {
                     def->outfit[slot] = int32(value);
+                    def->hasLook = true;
+                }
                 else if (kind == "option")
                 {
                     UF::ChrCustomizationChoice choice;
                     choice.ChrCustomizationOptionID = slot;
                     choice.ChrCustomizationChoiceID = value;
                     def->choices.push_back(choice);
+                    def->hasLook = true;
                 }
             } while (looks->NextRow());
         }
@@ -499,7 +504,7 @@ namespace
             else if (!held && bot->GetDisplayId() != def.displayId)
                 bot->SetDisplayId(def.displayId);
         }
-        if (def.displayId)
+        if (def.displayId || def.hasLook)
         {
             ApplyCustomizations(bot, def);
             ApplyLook(bot, def);
