@@ -130,6 +130,9 @@ namespace
         std::array<int32, EQUIPMENT_SLOT_END> outfit = { };   // her lore creature's outfit item per armour slot (0 none)
         std::vector<UF::ChrCustomizationChoice> choices;     // her lore creature's face, hair and skin
         ObjectGuid guid;        // empty until she is first summoned
+
+        // For messages: the companion's own pronouns (gender 0 male, 1 female)
+        char const* His() const { return gender == 0 ? "his" : "her"; }
     };
 
     struct Line
@@ -927,7 +930,7 @@ namespace
         std::string error;
         bool created = false;
         if (!EnsureCharacter(def, player->GetSession(), error, created))
-            return "She could not be made: " + error;
+            return def.title + " could not be made: " + error;
 
         Playerbot::BotId const id = def.guid.GetCounter();
         Playerbot::OwnerRegistry& owners = Playerbot::Services::Owners();
@@ -940,7 +943,7 @@ namespace
         {
             auto const login = Playerbot::Services::SessionMgr().LoginBot(def.guid);
             if (!login.ok)
-                return "She could not come: " + login.reason;
+                return def.title + " could not come: " + login.reason;
         }
 
         Active& state = active[def.guid];
@@ -1355,7 +1358,7 @@ public:
             handler->SetSentErrorMessage(true);
             return false;
         }
-        handler->SendSysMessage(def->title + " is on her way.");
+        handler->SendSysMessage(def->title + " is on " + def->His() + " way.");
         return true;
     }
 
@@ -1392,7 +1395,7 @@ public:
         Player* bot = def && !def->guid.IsEmpty() ? ObjectAccessor::FindConnectedPlayer(def->guid) : nullptr;
         if (!bot || !active.count(def->guid))
         {
-            handler->SendSysMessage("She is not out.");
+            handler->SendSysMessage(def ? def->title + " is not out." : "Who? There are: " + Names() + ".");
             handler->SetSentErrorMessage(true);
             return false;
         }
