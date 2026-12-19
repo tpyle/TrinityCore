@@ -6266,7 +6266,8 @@ enum SkillType
     SKILL_PET_EXOTIC_WHIPTAIL                       = 2961,
     SKILL_DYE_CRAFTING                              = 2984,
     SKILL_LANG_HARANI                               = 2987,
-    SKILL_HUNGRY_TORTOLLAN                          = 3004
+    SKILL_HUNGRY_TORTOLLAN                          = 3004,
+    SKILL_FERAL_COMBAT_CLASSIC                      = 3014  // Classic 1.60: druid cat/bear weapon skill (passive 1306742)
 };
 
 constexpr SkillType SkillByLockType(LockType locktype)
